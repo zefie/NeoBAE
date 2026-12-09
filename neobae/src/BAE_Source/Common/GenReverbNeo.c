@@ -157,6 +157,27 @@ typedef struct {
 
 static MobileReverbState gMobileReverb;
 
+// ==============================================================================
+// Nokia DCT4 Types (Neo Nokia)
+// ==============================================================================
+#define NOKIA_LINES         7
+#define NOKIA_MAX_LINE      1024    // longest line (337 @ 16 kHz) scaled to 48 kHz is 1011
+
+typedef struct {
+    int16_t buf[NOKIA_LINES][NOKIA_MAX_LINE];
+    int len[NOKIA_LINES];
+    int pos[NOKIA_LINES];
+    int16_t fbA;                // the two feedback words the DSP keeps between samples
+    int16_t fbB;
+    int sampleRate;
+    bool initialized;
+} NokiaReverbState;
+
+static NokiaReverbState gNokiaReverb;
+
+static void CheckNokiaReverbType(void);
+static void RunNokiaReverb(int32_t *sourceP, int32_t *destP, int numFrames);
+
 /* Tag name matches GenPriv.h forward typedef; do not re-typedef (C11-only). */
 struct NeoReverbParams
 {
@@ -329,15 +350,16 @@ void GetNeoReverbPresetParams(int reverbType, int *combCount, int *delaysMs, int
             *lowpass = 64;
             *mix = 160;
             break;
-        case REVERB_TYPE_16: // SC55-style
-            *combCount = 4;
-            delaysMs[0] = 40; delaysMs[1] = 56; delaysMs[2] = 79; delaysMs[3] = 122;
-            feedback[0] = 116; feedback[1] = 101; feedback[2] = 127; feedback[3] = 122;
-            gain[0] = 127; gain[1] = 127; gain[2] = 127; gain[3] = 127;
-            *lowpass = 17;
-            *mix = 152;
+        case REVERB_TYPE_16: // Neo Nokia: runs its own engine (RunNokiaReverb), which reads only the mix;
+                             // the combs below are just what a Custom edit starts from: its two long lines
+            *combCount = 2;
+            delaysMs[0] = 14; delaysMs[1] = 21;
+            feedback[0] = 76; feedback[1] = 72;
+            gain[0] = 127; gain[1] = 127;
+            *lowpass = 64;
+            *mix = 128;     // unity: the phone's own wet level
             break;
-        case REVERB_TYPE_17: // Nokia-style
+        case REVERB_TYPE_17: // MobileBAE: runs its own engine (RunMobileReverb), which reads only the mix
             *combCount = 4;
             delaysMs[0] = 16; delaysMs[1] = 14; delaysMs[2] = 25; delaysMs[3] = 20;
             feedback[0] = 127; feedback[1] = 127; feedback[2] = 127; feedback[3] = 127;
@@ -464,6 +486,21 @@ bool BAENeoReverb_IsActive(void)
             return TRUE;
     }
 
+    // Check Nokia reverb tail: its feedback words, and the newest word of each line
+    if (gNokiaReverb.initialized)
+    {
+        if (gNokiaReverb.fbA > 4 || gNokiaReverb.fbA < -4 ||
+            gNokiaReverb.fbB > 4 || gNokiaReverb.fbB < -4)
+            return TRUE;
+        for (int li = 0; li < NOKIA_LINES; ++li)
+        {
+            int p = gNokiaReverb.pos[li] - 1;
+            if (p < 0) p = gNokiaReverb.len[li] - 1;
+            if (gNokiaReverb.buf[li][p] > 4 || gNokiaReverb.buf[li][p] < -4)
+                return TRUE;
+        }
+    }
+
     return FALSE;
 }
 //++------------------------------------------------------------------------------
@@ -558,6 +595,7 @@ void ShutdownNeoReverb(void)
 
     params->mIsInitialized = FALSE;
     gMobileReverb.initialized = FALSE;
+    gNokiaReverb.initialized = FALSE;
 
     // Deallocate tap buffer
     if (params->mTapBuffer)
@@ -896,9 +934,12 @@ void RunNeoReverb(int32_t *sourceP, int32_t *destP, int numFrames)
         case REVERB_TYPE_13:  // Neo Hall (uses Custom preset)
         case REVERB_TYPE_14:  // Neo Cavern (uses Custom preset)
         case REVERB_TYPE_15:  // Neo Dungeon (uses Custom preset)
-        case REVERB_TYPE_16:  // Neo SC55-style (uses Custom preset)
-        case REVERB_TYPE_17:  // Neo Nokia (uses Custom preset)
             PV_ProcessNeoCustomReverb(sourceP, destP, numFrames);
+            break;
+
+        case REVERB_TYPE_16:  // Neo Nokia (the Nokia 3220's own reverb)
+            CheckNokiaReverbType();
+            RunNokiaReverb(sourceP, destP, numFrames);
             break;
             
         case REVERB_TYPE_18:  // Neo Tap Delay
@@ -1322,6 +1363,139 @@ void RunMobileReverb(int32_t *sourceP, int32_t *destP, int numFrames) {
     }
 }
 
+// ==============================================================================
+// Nokia DCT4 Reverb (Neo Nokia)
+//
+// Ported from the music reverb in the Nokia 3220's DSP program (RH-37, MCU
+// 06.22; TI C55x "LEAD3" code, its sample loop at DSP 0x82EF14, buffers cleared
+// at 0x82EE4B). The phone runs it on its 16 kHz synth mix, 160 samples a slice.
+// It is a 7-line feedback delay network: two long lines take the input minus
+// the network's two feedback words, five short lines sit in a butterfly
+// (sum/difference) cascade, and the cascade's last difference is the wet out.
+// The phone's DSP works in 16-bit words. Every constant below is the phone's.
+//
+// The delays are scaled from 16 kHz to the output rate. Every line, including
+// the short ones, sits inside the loop, so scaling them all keeps the
+// decay time the same in seconds without touching the gains.
+// ==============================================================================
+
+#define NOKIA_NATIVE_RATE   16000
+#define NOKIA_SEND_K        12000   // send = x * 0x2EE0 >> 16          (0.183)
+#define NOKIA_FB_A_K        28255   // line 1 gain, 0x6E5F >> 16        (0.431)
+#define NOKIA_FB_B_K        26195   // line 2 gain, 0x6653 >> 16        (0.400)
+// The phone sums the wet into its dry path scaled by 3625/4096 (0.885). NeoBAE
+// keeps its dry path at unity, so lift the wet by 4096/3625 to keep the phone's
+// wet:dry balance.
+#define NOKIA_WET_Q16       74051
+// The mix buffers hold 16-bit samples << OUTPUT_SCALAR; the network runs on
+// plain 16-bit samples as the DSP does.
+#define NOKIA_SHIFT         OUTPUT_SCALAR
+
+static const int NOKIA_LINE_LEN[NOKIA_LINES] = {223, 337, 13, 31, 59, 89, 131};
+
+static INLINE int32_t nokia_sat16(int32_t v)
+{
+    if (v > 32767) return 32767;
+    if (v < -32768) return -32768;
+    return v;
+}
+
+// Read the line's oldest word and write the new one in its place.
+static INLINE int32_t nokia_line(NokiaReverbState *st, int i, int32_t w)
+{
+    int p = st->pos[i];
+    int32_t d = st->buf[i][p];
+
+    st->buf[i][p] = (int16_t)nokia_sat16(w);
+    if (++p >= st->len[i])
+        p = 0;
+    st->pos[i] = p;
+    return d;
+}
+
+static void CheckNokiaReverbType(void)
+{
+    int sampleRate;
+    int i;
+
+    if (MusicGlobals && MusicGlobals->outputRate) {
+        sampleRate = MusicGlobals->outputRate;
+    } else {
+        sampleRate = 44100;
+    }
+
+    if (!gNokiaReverb.initialized || gNokiaReverb.sampleRate != sampleRate)
+    {
+        XSetMemory(gNokiaReverb.buf, sizeof(gNokiaReverb.buf), 0);
+        for (i = 0; i < NOKIA_LINES; i++)
+        {
+            int len = (int)(((int64_t)NOKIA_LINE_LEN[i] * sampleRate + (NOKIA_NATIVE_RATE / 2)) / NOKIA_NATIVE_RATE);
+            if (len < 1) len = 1;
+            if (len > NOKIA_MAX_LINE) len = NOKIA_MAX_LINE;
+            gNokiaReverb.len[i] = len;
+            gNokiaReverb.pos[i] = 0;
+        }
+        gNokiaReverb.fbA = 0;
+        gNokiaReverb.fbB = 0;
+        gNokiaReverb.sampleRate = sampleRate;
+        gNokiaReverb.initialized = true;
+    }
+}
+
+static void RunNokiaReverb(int32_t *sourceP, int32_t *destP, int numFrames)
+{
+    NokiaReverbState *st = &gNokiaReverb;
+    NeoReverbParams *params = GetNeoReverbParams();
+    int frame;
+    int stereo = (MusicGlobals && MusicGlobals->generateStereoOutput) ? 1 : 0;
+
+    (void)sourceP;  // the per-voice send bus; the phone has none (see below)
+
+    for (frame = 0; frame < numFrames; frame++)
+    {
+        // The phone has no reverb send: the loop reads its whole (mono) synth
+        // mix and writes dry + wet back in place, so every voice is reverbed
+        // at full level whatever its CC91. Feed it NeoBAE's dry mix, summed to
+        // mono, read before this frame's wet is added.
+        int32_t dry = stereo ? (destP[frame * 2] >> 1) + (destP[frame * 2 + 1] >> 1)
+                             : destP[frame];
+        int32_t x = nokia_sat16(dry >> NOKIA_SHIFT);
+        int32_t send = (x * NOKIA_SEND_K) >> 16;
+        int32_t a = nokia_sat16(send - st->fbA);
+        int32_t b = nokia_sat16(send - st->fbB);
+        int32_t d1, d2, d3, d4, d5, d6, d7;
+        int32_t s, t, u, v, wet;
+
+        // the two long lines
+        d1 = nokia_line(st, 0, (a * NOKIA_FB_A_K) >> 16);
+        d2 = nokia_line(st, 1, (b * NOKIA_FB_B_K) >> 16);
+
+        // the butterfly cascade through the five short lines
+        d3 = nokia_line(st, 2, d1 - d2);
+        s  = nokia_sat16(d1 + d2);
+        d4 = nokia_line(st, 3, s - d3);
+        s  = nokia_sat16(s + d3);
+        d5 = nokia_line(st, 4, (s >> 1) - (d4 >> 1));
+        s  = nokia_sat16((s >> 1) + (d4 >> 1));
+        t  = nokia_sat16(s - d5);
+        s  = nokia_sat16(s + d5);
+        d6 = nokia_line(st, 5, t);
+        u  = nokia_sat16((s >> 1) - (d6 >> 1));
+        d7 = nokia_line(st, 6, u);
+        v  = nokia_sat16((s >> 1) + (d6 >> 1));
+
+        // the feedback words for the next sample
+        st->fbB = (int16_t)nokia_sat16(v - d7);
+        st->fbA = (int16_t)nokia_sat16(v + d7);
+
+        // the phone's wet is twice the cascade's last difference
+        wet = (int32_t)(((int64_t)(u * 2) * NOKIA_WET_Q16) >> 16);
+        if (params)
+            wet = PV_MulQ16_Round(wet, params->mWetGain);
+        PV_AddWetPairToDry(destP, frame, wet << NOKIA_SHIFT, wet << NOKIA_SHIFT);
+    }
+}
+
 void BAE_ClearNeoReverbBuffers(void)
 {
     NeoReverbParams* params = GetNeoReverbParams();
@@ -1356,6 +1530,15 @@ void BAE_ClearNeoReverbBuffers(void)
         XSetMemory(gMobileReverb.stereoL, sizeof(gMobileReverb.stereoL), 0);
         XSetMemory(gMobileReverb.stereoR, sizeof(gMobileReverb.stereoR), 0);
         gMobileReverb.wetSmoothingState = 0;
+    }
+
+    if (gNokiaReverb.initialized)
+    {
+        XSetMemory(gNokiaReverb.buf, sizeof(gNokiaReverb.buf), 0);
+        for (i = 0; i < NOKIA_LINES; i++)
+            gNokiaReverb.pos[i] = 0;
+        gNokiaReverb.fbA = 0;
+        gNokiaReverb.fbB = 0;
     }
 }
 

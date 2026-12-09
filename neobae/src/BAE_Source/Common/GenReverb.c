@@ -929,7 +929,7 @@ static GM_ReverbConfigure verbTypes[MAX_REVERB_TYPES] =
         PV_RunStereoNeoReverb,
         PV_RunStereoNeoReverb
     },
-    {   // MT-32 Tap Delay (Neo reverb)
+    {   // Neo Nokia (Neo reverb: the Nokia 3220's own reverb, RunNokiaReverb)
         REVERB_TYPE_16,
         0,                              // No threshold - always enabled when selected
         TRUE,                           // fixed (uses separate buffer system)

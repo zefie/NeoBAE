@@ -1436,7 +1436,7 @@ fun SettingsScreenContent(
                         }
                     }
 
-                    if (reverbType >= 12 && reverbType != 17 && reverbType != 18) {
+                    if (reverbType >= 12 && reverbType != 16 && reverbType != 17 && reverbType != 18) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // Keep the small action buttons in one row for portrait.

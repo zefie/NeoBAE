@@ -899,6 +899,28 @@ static int PV_DualMixSetup(BAEMixer mixerA, BAEMixer mixerB)
  * All song types (MIDI, RMF, XMF, RMI, ringtone) use this single path.
  * ========================================================================= */
 
+/* The reverb the user asked for (-rv, or the custom reverb with its combs), applied to the
+ * mixer. The mixer's reverb is only its current type: a song's start puts back the type that
+ * was current when the song was loaded (GenSong.c, defaultReverbType), so this must run again
+ * after BAESong_Start. Changing to a Neo type resets that mode's parameters, so the custom
+ * combs are set every time too. */
+static void PV_ApplyRequestedReverb(BAEMixer mixer, BAEReverbType reverbType)
+{
+    if (gHasCustomReverb) {
+        BAEMixer_SetDefaultReverb(mixer, gCustomReverbType);
+        SetNeoCustomReverbCombCount(gCustomReverbCombCount);
+        for (int i = 0; i < 4; i++) {
+            SetNeoCustomReverbCombDelay(i, gCustomReverbDelays[i]);
+            SetNeoCustomReverbCombFeedback(i, gCustomReverbFeedback[i]);
+            SetNeoCustomReverbCombGain(i, gCustomReverbGain[i]);
+        }
+        SetNeoCustomReverbLowpass(gCustomReverbLowpass);
+        SetNeoReverbMix(gCustomReverbMix);
+    } else {
+        BAEMixer_SetDefaultReverb(mixer, reverbType);
+    }
+}
+
 static BAEResult PV_PlaySong(BAEMixer mixer, BAESong song, const char *fileName,
     BAE_UNSIGNED_FIXED volume, unsigned int timeLimitSec, unsigned int loopCount,
     BAEReverbType reverbType, char *muteChannels, int soloChannel)
@@ -924,19 +946,7 @@ static BAEResult PV_PlaySong(BAEMixer mixer, BAESong song, const char *fileName,
 #endif
 
     /* Apply mixer FX before optional normalize so estimate padding matches render. */
-    if (gHasCustomReverb) {
-        BAEMixer_SetDefaultReverb(mixer, gCustomReverbType);
-        SetNeoCustomReverbCombCount(gCustomReverbCombCount);
-        for (int i = 0; i < 4; i++) {
-            SetNeoCustomReverbCombDelay(i, gCustomReverbDelays[i]);
-            SetNeoCustomReverbCombFeedback(i, gCustomReverbFeedback[i]);
-            SetNeoCustomReverbCombGain(i, gCustomReverbGain[i]);
-        }
-        SetNeoCustomReverbLowpass(gCustomReverbLowpass);
-        SetNeoReverbMix(gCustomReverbMix);
-    } else {
-        BAEMixer_SetDefaultReverb(mixer, reverbType);
-    }
+    PV_ApplyRequestedReverb(mixer, reverbType);
 
     /* Mixer-level gain applies to both live playback and -o file export. */
     int32_t normalizeGainPct = 100;
@@ -979,15 +989,10 @@ static BAEResult PV_PlaySong(BAEMixer mixer, BAESong song, const char *fileName,
     if (soloChannel >= 0)
         BAESong_SoloChannel(song, (uint16_t)soloChannel);
 
-    // Force reverb to reinit by briefly switching to None and back.
-    // This clears all internal reverb delay line buffers that might
-    // contain residual tails from prior playback state.
-    {
-        BAEReverbType savedVerb;
-        BAEMixer_GetDefaultReverb(mixer, &savedVerb);
-        BAEMixer_SetDefaultReverb(mixer, BAE_REVERB_NONE);
-        BAEMixer_SetDefaultReverb(mixer, savedVerb);
-    }
+    // Start put back the reverb that was current when the song was loaded: switch to None
+    // (clearing residual tails from prior playback state), then to the requested reverb.
+    BAEMixer_SetDefaultReverb(mixer, BAE_REVERB_NONE);
+    PV_ApplyRequestedReverb(mixer, reverbType);
 
     /* Re-assert normalize after Start/reverb churn (export slices use this gain). */
     BAEMixer_SetSongNormalizeGain(mixer, normalizeGainPct);
@@ -1471,19 +1476,7 @@ static void PV_ApplySongPrep(BAEMixer mixer, BAESong song, BAEReverbType reverbT
 #endif
 
     BAEMixer_MakeCurrent(mixer);
-    if (gHasCustomReverb) {
-        BAEMixer_SetDefaultReverb(mixer, gCustomReverbType);
-        SetNeoCustomReverbCombCount(gCustomReverbCombCount);
-        for (int i = 0; i < 4; i++) {
-            SetNeoCustomReverbCombDelay(i, gCustomReverbDelays[i]);
-            SetNeoCustomReverbCombFeedback(i, gCustomReverbFeedback[i]);
-            SetNeoCustomReverbCombGain(i, gCustomReverbGain[i]);
-        }
-        SetNeoCustomReverbLowpass(gCustomReverbLowpass);
-        SetNeoReverbMix(gCustomReverbMix);
-    } else {
-        BAEMixer_SetDefaultReverb(mixer, reverbType);
-    }
+    PV_ApplyRequestedReverb(mixer, reverbType);
 }
 
 static BAEResult PV_PlayDualFile(BAEMixer mixerA, BAEMixer mixerB, const char *path,
@@ -1563,18 +1556,14 @@ static BAEResult PV_PlayDualFile(BAEMixer mixerA, BAEMixer mixerB, const char *p
         MuteChannels(songB, muteChannels);
     }
 
-    {
-        BAEReverbType savedVerb;
-        BAEMixer_MakeCurrent(mixerA);
-        BAEMixer_GetDefaultReverb(mixerA, &savedVerb);
-        BAEMixer_SetDefaultReverb(mixerA, BAE_REVERB_NONE);
-        BAEMixer_SetDefaultReverb(mixerA, savedVerb);
-        BAEMixer_MakeCurrent(mixerB);
-        BAEMixer_GetDefaultReverb(mixerB, &savedVerb);
-        BAEMixer_SetDefaultReverb(mixerB, BAE_REVERB_NONE);
-        BAEMixer_SetDefaultReverb(mixerB, savedVerb);
-        BAEMixer_MakeCurrent(mixerA);
-    }
+    /* As in PV_PlaySong: Start put back each song's load-time reverb; clear and reapply. */
+    BAEMixer_MakeCurrent(mixerA);
+    BAEMixer_SetDefaultReverb(mixerA, BAE_REVERB_NONE);
+    PV_ApplyRequestedReverb(mixerA, reverbType);
+    BAEMixer_MakeCurrent(mixerB);
+    BAEMixer_SetDefaultReverb(mixerB, BAE_REVERB_NONE);
+    PV_ApplyRequestedReverb(mixerB, reverbType);
+    BAEMixer_MakeCurrent(mixerA);
 
     /* Honor -l for live and -o offline (same SetLoops quirk as single-bank path). */
     if (loopCount > 0) {
@@ -2011,7 +2000,7 @@ int main(int argc, char *argv[])
     unsigned int       loopCount    = 0;
     unsigned int       timeLimitSec = 0;
     BAE_UNSIGNED_FIXED volume       = volume_pct_to_fixed(100);
-    BAEReverbType      reverbType   = BAE_REVERB_TYPE_7; /* small reflections */
+    BAEReverbType      reverbType   = gDefaultReverbIndex; /* -rv overrides; the help prints it */
     char               muteChannels[512] = {0};
     char               parmFile[1024]    = {0};
     char               bank2Path[1024]   = {0};
@@ -2567,19 +2556,7 @@ int main(int argc, char *argv[])
                 apply_eq_state(soloMixer);
                 apply_output_gain(soloMixer);
 
-                if (gHasCustomReverb) {
-                    BAEMixer_SetDefaultReverb(soloMixer, gCustomReverbType);
-                    SetNeoCustomReverbCombCount(gCustomReverbCombCount);
-                    for (int j = 0; j < 4; j++) {
-                        SetNeoCustomReverbCombDelay(j, gCustomReverbDelays[j]);
-                        SetNeoCustomReverbCombFeedback(j, gCustomReverbFeedback[j]);
-                        SetNeoCustomReverbCombGain(j, gCustomReverbGain[j]);
-                    }
-                    SetNeoCustomReverbLowpass(gCustomReverbLowpass);
-                    SetNeoReverbMix(gCustomReverbMix);
-                } else {
-                    BAEMixer_SetDefaultReverb(soloMixer, reverbType);
-                }
+                PV_ApplyRequestedReverb(soloMixer, reverbType);
 
                 BAEBankToken soloBankToken = 0;
                 if (gBankFilePath[0]) {
