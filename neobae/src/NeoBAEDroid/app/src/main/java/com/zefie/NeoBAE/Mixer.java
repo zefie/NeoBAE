@@ -233,9 +233,9 @@ public class Mixer
 	public static int setEngineMode(int mode){ return _setEngineMode(mode); }
 	public static int getEngineMode(){ return _getEngineMode(); }
 	public static boolean isEngineModeAvailable(int mode){ return _isEngineModeAvailable(mode); }
-	// {sampleRateHz, interpolation, velocityCurve, defaultReverb} the mode needs
-	// (the first three are locked, the reverb is only a starting point), or
-	// null for Standard.
+	// {sampleRateHz, interpolation, velocityCurve, defaultReverb} a mode starts
+	// with when picked (nothing is locked; defaultReverb -1 keeps the current
+	// reverb), or null for an unknown mode.
 	public static int[] getEngineModeSettings(int mode){ return _getEngineModeSettings(mode); }
 	// MIDI voice cap while WebTV or Nokia S40 Mode is on; setEngineMode resets
 	// it to the mode default (WebTV 32, Nokia S40 16). 0 = no cap.

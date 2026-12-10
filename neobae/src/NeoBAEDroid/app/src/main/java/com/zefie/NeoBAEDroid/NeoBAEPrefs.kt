@@ -25,7 +25,8 @@ object NeoBAEPrefs {
     // Classic chorus ordering (off by default)
     val classicChorus = mutableStateOf(false)
     // Engine (device emulation) mode: Mixer.ENGINE_MODE_STANDARD, _WEBTV or _NOKIA_S40.
-    // WebTV / Nokia S40 lock the mixer rate, interpolation and velocity curve.
+    // Picking one sets its velocity curve and reverb (both changeable); the
+    // mixer opens at the mode's rate and interpolation (there is no rate setting).
     val engineMode = mutableStateOf(0)
 
     const val KEY_ENGINE_MODE = "engine_mode"
@@ -40,16 +41,12 @@ object NeoBAEPrefs {
             else com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD
     }
 
-    /** {rateHz, interpolation, velocityCurve, defaultReverb} for a locked mode, or null for Standard. */
+    /** {rateHz, interpolation, velocityCurve, defaultReverb (-1 = keep)} a mode starts with. */
     fun engineModeSettings(mode: Int = engineMode.value): IntArray? =
-        if (mode == com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD) null
-        else runCatching { com.zefie.NeoBAE.Mixer.getEngineModeSettings(mode) }.getOrNull()
+        runCatching { com.zefie.NeoBAE.Mixer.getEngineModeSettings(mode) }.getOrNull()
 
     fun engineRate(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(0) ?: 44100
     fun engineTerp(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(1) ?: 2
-    /** The mode's locked velocity curve, or null when the user's choice applies. */
-    fun engineCurve(mode: Int = engineMode.value): Int? = engineModeSettings(mode)?.get(2)
-    fun effectiveCurve(userCurve: Int, mode: Int = engineMode.value): Int = engineCurve(mode) ?: userCurve
     // Native DLS compatibility mode (disables MobileBAE quirks, off by default)
     val dlsCompatibilityMode = mutableStateOf(true) /* default on for new installs */
     // Optional whole-song peak normalize via MIDI+patch estimate (off by default)

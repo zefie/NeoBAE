@@ -377,7 +377,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
 
             val reverbType = prefs.getInt("default_reverb", 1)
-            val velocityCurve = NeoBAEPrefs.effectiveCurve(prefs.getInt("velocity_curve", 1), NeoBAEPrefs.loadEngineMode(prefs))
+            val velocityCurve = prefs.getInt("velocity_curve", 1)
             val volumePercent = prefs.getInt("volume_percent", viewModel.volumePercent).coerceIn(0, 100)
             Mixer.setMasterVolumePercent(volumePercent)
             Mixer.setDefaultReverb(reverbType)

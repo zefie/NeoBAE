@@ -340,7 +340,7 @@ class HomeFragment : Fragment() {
             try {
                 song.seekToMs(0)
                 song.preroll()
-                song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurve.value))
+                song.setVelocityCurve(velocityCurve.value)
             } catch (_: Exception) {
             }
         }
@@ -1195,7 +1195,7 @@ class HomeFragment : Fragment() {
                             // Persist the preference and apply it to the active song if present.
                             try {
                                 currentSong?.let { song ->
-                                    song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(value))
+                                    song.setVelocityCurve(value)
                                 }
                             } catch (_: Exception) {}
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
@@ -1217,12 +1217,19 @@ class HomeFragment : Fragment() {
                             engineMode.value = mode
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                             prefs.edit().putInt(NeoBAEPrefs.KEY_ENGINE_MODE, mode).apply()
-                            // Switch to the device's reverb (the user may change it afterwards).
+                            // Switch to the mode's velocity curve and reverb (nothing is
+                            // locked: the user may change them afterwards). The mixer is
+                            // rebuilt below at the mode's rate and interpolation.
                             NeoBAEPrefs.engineModeSettings(mode)?.let { settings ->
+                                val modeCurve = settings[2]
+                                velocityCurve.value = modeCurve
+                                prefs.edit().putInt("velocity_curve", modeCurve).apply()
                                 val modeReverb = settings[3]
-                                reverbType.value = modeReverb
-                                prefs.edit().putInt("default_reverb", modeReverb).apply()
-                                if (Mixer.getMixer() != null) Mixer.setDefaultReverb(modeReverb)
+                                if (modeReverb >= 0) {
+                                    reverbType.value = modeReverb
+                                    prefs.edit().putInt("default_reverb", modeReverb).apply()
+                                    if (Mixer.getMixer() != null) Mixer.setDefaultReverb(modeReverb)
+                                }
                             }
                             applyEngineModeChange()
                         },
@@ -1720,7 +1727,7 @@ class HomeFragment : Fragment() {
                         applyVolume()
                         
                         // Apply velocity curve
-                        song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurve.value))
+                        song.setVelocityCurve(velocityCurve.value)
 
                         // Apply FX before optional normalize so the prerender matches playback.
                         Mixer.setDefaultReverb(reverbType.value)
@@ -2334,7 +2341,7 @@ class HomeFragment : Fragment() {
                 // If we have an active song, apply the curve immediately.
                 try {
                     currentSong?.let { song ->
-                        song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurvePref))
+                        song.setVelocityCurve(velocityCurvePref)
                     }
                 } catch (_: Exception) {}
             } catch (_: Exception) {}

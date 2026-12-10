@@ -2078,8 +2078,9 @@ extern "C"
     BAEResult BAE_GetClassicChorus(BAE_BOOL *outEnable);
 
     // WebTV Mode (runtime toggle for USE_WEBTV_MODE). Matches the WebTV (LC2)
-    // Beatnik engine: WebTV velocity curve on every song, LFO SINE as a real
-    // sine / SQU2 unipolar / unknown shapes as SINE, boot ROM default channel
+    // Beatnik engine: LFO SINE as a real sine / SQU2 unipolar / unknown
+    // shapes as SINE (the WebTV velocity curve is the mode's default, see
+    // BAE_GetEngineModeDefaults), boot ROM default channel
     // pans for channels without CC10, and LC2 filter glide. Off by default.
     // Default pans apply to songs started after it is enabled.
     BAEResult BAE_SetWebTVMode(BAE_BOOL enable);
@@ -2105,11 +2106,13 @@ extern "C"
     BAEResult BAE_SetEngineMode(BAEEngineMode mode);
     BAEEngineMode BAE_GetEngineMode(void);
     BAE_BOOL BAE_IsEngineModeAvailable(BAEEngineMode mode);
-    // The output rate, interpolation and velocity curve a mode needs to sound
-    // as intended; frontends lock their selectors to these. FALSE for
-    // Standard (nothing locked). Any out pointer may be NULL.
-    BAE_BOOL BAE_GetEngineModeLocks(BAEEngineMode mode, BAERate *outRate,
-                                    BAETerpMode *outTerp, int16_t *outVelocityCurve);
+    // The output rate, interpolation and velocity curve a mode sounds as
+    // intended with. Frontends switch to these when the user picks the mode;
+    // nothing is locked, the user may change them afterwards. Standard gives
+    // the usual frontend defaults (44.1 kHz, linear, peaky S curve). FALSE for
+    // an unknown mode. Any out pointer may be NULL.
+    BAE_BOOL BAE_GetEngineModeDefaults(BAEEngineMode mode, BAERate *outRate,
+                                       BAETerpMode *outTerp, int16_t *outVelocityCurve);
     // The reverb a frontend switches to when the user picks the mode (WebTV:
     // Small Reflections, Nokia S40: None). Not a lock: the user may
     // change it afterwards. FALSE for Standard.

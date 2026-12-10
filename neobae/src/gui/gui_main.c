@@ -638,9 +638,9 @@ int main(int argc, char *argv[])
     }
 #endif
     // Apply stored default velocity (aka volume) curve to global engine setting so new songs adopt it
-    if (settings.has_volume_curve || gui_engine_mode() != BAE_ENGINE_MODE_STANDARD)
+    if (settings.has_volume_curve)
     {
-        BAE_SetDefaultVelocityCurve(gui_effective_volume_curve());
+        BAE_SetDefaultVelocityCurve(g_volume_curve);
     }
     if (!bae_init(g_sample_rate_hz))
     {

@@ -3358,8 +3358,8 @@ BAE_BOOL BAE_GetEngineModeDefaultReverb(BAEEngineMode mode, BAEReverbType *outRe
     return TRUE;
 }
 
-BAE_BOOL BAE_GetEngineModeLocks(BAEEngineMode mode, BAERate *outRate,
-                                BAETerpMode *outTerp, int16_t *outVelocityCurve)
+BAE_BOOL BAE_GetEngineModeDefaults(BAEEngineMode mode, BAERate *outRate,
+                                   BAETerpMode *outTerp, int16_t *outVelocityCurve)
 {
     BAERate rate;
     BAETerpMode terp = BAE_LINEAR_INTERPOLATION;
@@ -3367,6 +3367,10 @@ BAE_BOOL BAE_GetEngineModeLocks(BAEEngineMode mode, BAERate *outRate,
 
     switch (mode)
     {
+        case BAE_ENGINE_MODE_STANDARD:  // frontend defaults: 44.1 kHz, peaky S curve
+            rate = BAE_RATE_44K;
+            curve = 1;
+            break;
         case BAE_ENGINE_MODE_WEBTV:     // WebTV LC2: 44.1 kHz, WebTV curve
             rate = BAE_RATE_44K;
             curve = 2;

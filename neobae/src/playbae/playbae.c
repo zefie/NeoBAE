@@ -467,7 +467,7 @@ static const char usageMain[] =
 #if USE_NOKIA_S40_MODE
     "|nokia|s40"
 #endif
-    "; locks rate, interpolation and velocity curve}\n"
+    "; sets its default rate, interpolation, curve and reverb}\n"
 #endif
 #if USE_NOKIA_S40_MODE
     "                 --poly      {WebTV/Nokia S40 Mode MIDI voice cap 1-64 (default: WebTV 32, Nokia 16)}\n"
@@ -2013,6 +2013,22 @@ int main(int argc, char *argv[])
     BAEAudioModifiers mods = BAE_USE_16 | BAE_USE_STEREO;
     int         maxVoices  = 64;
 
+    /* An engine mode starts on its device's rate, interpolation and velocity
+       curve; -mr / -2p / -sinc / -vc still override them. */
+    if (engineMode != BAE_ENGINE_MODE_STANDARD) {
+        BAERate modeRate;
+        BAETerpMode modeTerp;
+        int16_t modeCurve;
+        if (BAE_GetEngineModeDefaults(engineMode, &modeRate, &modeTerp, &modeCurve)) {
+            sampleRate = modeRate;
+            interpol = modeTerp;
+            if (!PV_ParseCommands(argc, argv, "-vc", 0, NULL)) {
+                gVelocityCurve = modeCurve;
+                BAE_SetDefaultVelocityCurve(modeCurve);
+            }
+        }
+    }
+
     if (PV_ParseCommands(argc, argv, "-mr", 1, tmpBuf)) {
         int hz = atoi(tmpBuf);
         if (hz > 0) sampleRate = (BAERate)hz;
@@ -2030,23 +2046,6 @@ int main(int argc, char *argv[])
         maxVoices = atoi(tmpBuf);
         if (maxVoices < BAE_MIN_VOICES) maxVoices = BAE_MIN_VOICES;
         if (maxVoices > BAE_MAX_VOICES) maxVoices = BAE_MAX_VOICES;
-    }
-
-    /* The engine modes need their own rate, interpolation and velocity curve
-       to sound as intended; these override -mr / -2p / -sinc / -vc. */
-    {
-        BAERate lockRate;
-        BAETerpMode lockTerp;
-        int16_t lockCurve;
-        if (BAE_GetEngineModeLocks(engineMode, &lockRate, &lockTerp, &lockCurve)) {
-            sampleRate = lockRate;
-            interpol = lockTerp;
-            gVelocityCurve = lockCurve;
-            BAE_SetDefaultVelocityCurve(lockCurve);
-            playbae_dprintf("%s Mode: %d Hz, linear interpolation, velocity curve %d\n",
-                engineMode == BAE_ENGINE_MODE_WEBTV ? "WebTV" : "Nokia S40",
-                (int)lockRate, (int)lockCurve);
-        }
     }
 
     /* ---- Playback parameters ---- */

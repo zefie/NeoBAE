@@ -53,7 +53,7 @@ All feature flags default to `OFF` (feature enabled). Set to `ON` to disable.
 | `BAE_DISABLE_BUILTIN_PATCHES_WITH_SF2` | Disable loading built-in patches in the background for SF2. |
 | `BAE_DISABLE_BUILTIN_PATCHES_WITH_DLS` | Disable loading built-in patches in the background for DLS. |
 | `BAE_DISABLE_CLASSIC_CHORUS` | Disable classic chorus path. |
-| `BAE_DISABLE_WEBTV_MODE` | Disable the runtime WebTV Mode (WebTV velocity curve, LFO shapes, default channel pans, filter glide). |
+| `BAE_DISABLE_WEBTV_MODE` | Disable the runtime WebTV Mode (LFO shapes, default channel pans, filter glide; frontends default it to the WebTV velocity curve). |
 | `BAE_DISABLE_NOKIA_S40_MODE` | Disable the runtime Nokia S40 Mode (SP-MIDI MIP scaling and voice stealing, exclusive percussion, GM2 bank select, pre-2001 voice stealer). |
 | `BAE_DISABLE_CREATION_API` | Disable Creation API support (alias for RMF editor APIs). |
 | `BAE_DISABLE_EMBED_FONT` | Disable embedded GUI font. |

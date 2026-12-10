@@ -153,16 +153,11 @@ extern bool g_panfix_enabled;
 #if BAE_CLASSIC_CHORUS
 extern bool g_classic_chorus_enabled;
 #endif
-/* Engine (device emulation) mode, a BAEEngineMode. While WebTV or Nokia S40
-   is selected the sample rate, interpolation and velocity curve are locked to
-   the mode's values; g_sample_rate_hz, g_terp_mode and g_volume_curve keep the
-   user's own choices for Standard. Use the gui_effective_* getters wherever
-   the engine is configured. */
+/* Engine (device emulation) mode, a BAEEngineMode. Picking one in Settings
+   switches the sample rate, interpolation, velocity curve and reverb to the
+   mode's defaults; the user may change them afterwards. */
 extern int g_engine_mode;
 int gui_engine_mode(void);
-int gui_effective_sample_rate(void);
-int gui_effective_terp_mode(void);
-int gui_effective_volume_curve(void);
 extern bool g_classic_lfo_enabled;
 extern int g_terp_mode;
 extern bool g_output_16bit;

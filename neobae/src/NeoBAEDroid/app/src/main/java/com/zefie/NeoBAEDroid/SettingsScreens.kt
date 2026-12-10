@@ -424,9 +424,6 @@ fun SettingsScreenContent(
     }
     
     val curveOptions = listOf("NeoBAE S Curve", "Peaky S Curve", "WebTV Curve", "2x Exponential", "2x Linear", "No Curve")
-    // WebTV / Nokia S40 force their curve; the saved choice returns in Standard.
-    val lockedCurve = NeoBAEPrefs.engineCurve(engineMode)
-    val engineModeLocked = lockedCurve != null
     var engineModeExpanded by remember { mutableStateOf(false) }
     val exportCodecOptions = listOf("WAV", "OGG", "FLAC")
     val searchLimitOptions = listOf(
@@ -945,18 +942,16 @@ fun SettingsScreenContent(
                 Box {
                     OutlinedButton(
                         onClick = { curveExpanded = true },
-                        enabled = !engineModeLocked,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            // Engine modes force their curve; the saved choice returns in Standard.
-                            text = curveOptions.getOrNull(lockedCurve ?: velocityCurve) ?: "Default",
+                            text = curveOptions.getOrNull(velocityCurve) ?: "Default",
                             modifier = Modifier.weight(1f)
                         )
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
                     DropdownMenu(
-                        expanded = curveExpanded && !engineModeLocked,
+                        expanded = curveExpanded,
                         onDismissRequest = { curveExpanded = false }
                     ) {
                         curveOptions.forEachIndexed { index, option ->
@@ -1532,18 +1527,16 @@ fun SettingsScreenContent(
                     Box {
                         OutlinedButton(
                             onClick = { curveExpanded = true },
-                            enabled = !engineModeLocked,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                // Engine modes force their curve; the saved choice returns in Standard.
-                                text = curveOptions.getOrNull(lockedCurve ?: velocityCurve) ?: "Default",
+                                text = curveOptions.getOrNull(velocityCurve) ?: "Default",
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                         }
                         DropdownMenu(
-                            expanded = curveExpanded && !engineModeLocked,
+                            expanded = curveExpanded,
                             onDismissRequest = { curveExpanded = false }
                         ) {
                             curveOptions.forEachIndexed { index, option ->
@@ -1978,7 +1971,7 @@ fun SettingsScreenContent(
                     }
                 }
                 Text(
-                    text = "Emulates a device's synth (WebTV or Nokia S40). Locks the sample rate, interpolation and velocity curve, and picks the device's reverb.",
+                    text = "Emulates a device's synth (WebTV or Nokia S40). Sets the device's sample rate, interpolation, velocity curve and reverb; the curve and reverb can be changed afterwards.",
                     style = MaterialTheme.typography.caption,
                     color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(top = 4.dp)

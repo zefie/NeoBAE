@@ -109,7 +109,7 @@ static const char *HELP_TEXT =
     "    mixer.reverbtype       Default reverb type enum value\n"
     "    mixer.classicchorus    Classic chorus mode (0/1, default 0)\n"
     "    mixer.stereodcpanfix   Stereo pan DC fix (0/1, default 1)\n"
-    "    mixer.webtvmode        WebTV Mode (0/1, default 0): WebTV velocity curve, LFO shapes,\n"
+    "    mixer.webtvmode        WebTV Mode (0/1, default 0): LFO shapes,\n"
     "                           filter glide; default pans apply to songs started afterwards\n"
     "    mixer.enginemode       Engine mode (0 Standard, 1 WebTV, 2 Nokia S40); rate, interpolation\n"
     "                           and velocity curve are the host's to match\n"

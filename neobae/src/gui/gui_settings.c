@@ -383,30 +383,6 @@ int gui_engine_mode(void)
         return BAE_ENGINE_MODE_STANDARD;
     return g_engine_mode;
 }
-
-int gui_effective_sample_rate(void)
-{
-    BAERate rate;
-    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), &rate, NULL, NULL))
-        return (int)rate;
-    return g_sample_rate_hz;
-}
-
-int gui_effective_terp_mode(void)
-{
-    BAETerpMode terp;
-    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), NULL, &terp, NULL))
-        return (int)terp;
-    return g_terp_mode;
-}
-
-int gui_effective_volume_curve(void)
-{
-    int16_t curve;
-    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), NULL, NULL, &curve))
-        return (int)curve;
-    return g_volume_curve;
-}
 bool g_classic_lfo_enabled = false;
 int g_terp_mode = BAE_LINEAR_INTERPOLATION;
 bool g_output_16bit = true;
@@ -1391,11 +1367,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     if (!g_show_settings_dialog)
         return;
 
-    /* WebTV / Nokia S40 lock the volume curve, sample rate and interpolation. */
     int lockedMode = gui_engine_mode();
-    bool modeLocked = (lockedMode != BAE_ENGINE_MODE_STANDARD);
-    char modeLockTip[96];
-    snprintf(modeLockTip, sizeof(modeLockTip), "Locked while %s mode is on", engine_mode_name(lockedMode));
 
     SettingsDlgMetrics met = settings_metrics();
     int dlgW = met.w;
@@ -1454,33 +1426,6 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     const char *volumeCurveNames[] = {"NeoBAE S Curve", "Peaky S Curve", "WebTV Curve", "2x Exponential", "2x Linear", "No Curve"};
     int vcCount = 6;
     bool volumeCurveEnabled = !g_midiRecordFormatDropdownOpen && !g_midi_input_device_dd_open && !g_midi_output_device_dd_open;
-    bool volumeCurveForced = false;
-    /* The engine mode forces its curve; show it and lock the selector.
-       g_volume_curve keeps the user's choice for Standard. */
-    if (modeLocked)
-    {
-        bool othersIdle = volumeCurveEnabled && !g_sampleRateDropdownOpen && !g_exportDropdownOpen;
-        volumeCurveForced = true;
-        volumeCurveEnabled = false;
-        g_volumeCurveDropdownOpen = false;
-        if (othersIdle && point_in(mx, my, vcRect))
-        {
-            int text_w = 0, text_h = 0;
-            measure_text(modeLockTip, &text_w, &text_h);
-            int tooltip_w = text_w + 8;
-            int tooltip_h = text_h + 8;
-            if (tooltip_w > 500)
-                tooltip_w = 500;
-            int tooltip_x = mx + 10;
-            int tooltip_y = my - 30;
-            if (tooltip_x + tooltip_w > dlg.w - 4)
-                tooltip_x = dlg.w - tooltip_w - 4;
-            if (tooltip_y < 4)
-                tooltip_y = my + 25;
-            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
-                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
-        }
-    }
     SDL_Color dd_bg = g_button_base;
     SDL_Color dd_txt = g_button_text;
     SDL_Color dd_frame = g_button_border;
@@ -1494,11 +1439,6 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     draw_rect(R, vcRect, dd_bg);
     draw_frame(R, vcRect, dd_frame);
     const char *vcCur = (g_volume_curve >= 0 && g_volume_curve < vcCount) ? volumeCurveNames[g_volume_curve] : "?";
-    if (volumeCurveForced)
-    {
-        int lc = gui_effective_volume_curve();
-        vcCur = (lc >= 0 && lc < vcCount) ? volumeCurveNames[lc] : "?";
-    }
     draw_text(R, vcRect.x + 6, vcRect.y + 3, vcCur, dd_txt);
     draw_text(R, vcRect.x + vcRect.w - 16, vcRect.y + 3, g_volumeCurveDropdownOpen ? "^" : "v", dd_txt);
     if (volumeCurveEnabled && point_in(mx, my, vcRect) && mclick)
@@ -1543,30 +1483,8 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         g_sample_rate_hz = best;
     }
     char srLabel[32];
-    snprintf(srLabel, sizeof(srLabel), "%d Hz", gui_effective_sample_rate());
+    snprintf(srLabel, sizeof(srLabel), "%d Hz", g_sample_rate_hz);
     bool sampleRateEnabled = !g_volumeCurveDropdownOpen && !g_midiRecordFormatDropdownOpen && !g_midi_input_device_dd_open && !g_midi_output_device_dd_open;
-    if (modeLocked)
-    {
-        if (sampleRateEnabled && !g_exportDropdownOpen && point_in(mx, my, srRect))
-        {
-            int text_w = 0, text_h = 0;
-            measure_text(modeLockTip, &text_w, &text_h);
-            int tooltip_w = text_w + 8;
-            int tooltip_h = text_h + 8;
-            if (tooltip_w > 500)
-                tooltip_w = 500;
-            int tooltip_x = mx + 10;
-            int tooltip_y = my - 30;
-            if (tooltip_x + tooltip_w > dlg.w - 4)
-                tooltip_x = dlg.w - tooltip_w - 4;
-            if (tooltip_y < 4)
-                tooltip_y = my + 25;
-            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
-                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
-        }
-        sampleRateEnabled = false;
-        g_sampleRateDropdownOpen = false;
-    }
     SDL_Color sr_bg = g_button_base;
     if (!sampleRateEnabled)
     {
@@ -1736,7 +1654,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
                     skip_curve = true;
 #endif
                 if (!skip_curve)
-                    BAESong_SetVelocityCurve(g_live_song, gui_effective_volume_curve());
+                    BAESong_SetVelocityCurve(g_live_song, g_volume_curve);
             }
         }
         else
@@ -2160,8 +2078,9 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
 #endif
 
     {
-        /* Engine (device emulation) mode. Picking one locks the curve, sample
-           rate and interpolation and switches to its reverb (not locked). */
+        /* Engine (device emulation) mode. Picking one switches the sample rate,
+           interpolation, velocity curve and reverb to the mode's defaults;
+           nothing is locked, the user may change them afterwards. */
         static const int kModes[] = {BAE_ENGINE_MODE_STANDARD, BAE_ENGINE_MODE_WEBTV, BAE_ENGINE_MODE_NOKIA_S40};
         const char *modeNames[3];
         int modeValues[3];
@@ -2185,7 +2104,16 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         if (modeChanged && modeIndex >= 0 && modeIndex < modeCount && modeValues[modeIndex] != lockedMode)
         {
             BAEReverbType modeReverb;
+            BAERate modeRate;
+            BAETerpMode modeTerp;
+            int16_t modeCurve;
             g_engine_mode = modeValues[modeIndex];
+            if (BAE_GetEngineModeDefaults((BAEEngineMode)g_engine_mode, &modeRate, &modeTerp, &modeCurve))
+            {
+                g_sample_rate_hz = (int)modeRate;
+                g_terp_mode = (int)modeTerp;
+                g_volume_curve = modeCurve;
+            }
             if (BAE_GetEngineModeDefaultReverb((BAEEngineMode)g_engine_mode, &modeReverb))
             {
                 *reverbType = (int)modeReverb;
@@ -2194,7 +2122,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
                 g_current_custom_reverb_preset[0] = '\0';
 #endif
             }
-            BAE_SetDefaultVelocityCurve(gui_effective_volume_curve());
+            BAE_SetDefaultVelocityCurve(g_volume_curve);
             save_settings(g_current_bank_path[0] ? g_current_bank_path : NULL, *reverbType, *loopPlay);
             /* Rate, interpolation, curve, default pans and voice state are fixed
                at mixer/song start: rebuild the mixer and reload/seek the song. */
@@ -2222,7 +2150,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         Rect modeFullRect = {rightX, modeY, 230, 24};
         if (rightColumnCheckboxesEnabled && !engineModeDropdownOpen && point_in(mx, my, modeFullRect))
         {
-            const char *tooltip_text = "Emulate a device's synth: locks curve, rate and interpolation";
+            const char *tooltip_text = "Emulate a device's synth; sets its rate, interpolation, curve and reverb";
             int text_w = 0, text_h = 0;
             measure_text(tooltip_text, &text_w, &text_h);
             int tooltip_w = text_w + 8;
@@ -2282,37 +2210,16 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         }
 
         static const char *terpNames[] = {"Drop", "2-point", "Linear", "Sinc"};
-        int terpIndex = modeLocked ? gui_effective_terp_mode() : g_terp_mode;
+        int terpIndex = g_terp_mode;
         int terpY = dlg.y + terpOff;
         if (terpIndex < 0 || terpIndex > 3)
             terpIndex = 2;
         draw_text(R, rightX, terpY + 4, "Interpolation:", g_text_color);
         Rect terpRect = {rightX + 100, terpY, 130, 24};
-        if (modeLocked)
-        {
-            terpDropdownOpen = false;
-            if (rightColumnCheckboxesEnabled && point_in(mx, my, terpRect))
-        {
-            int text_w = 0, text_h = 0;
-            measure_text(modeLockTip, &text_w, &text_h);
-            int tooltip_w = text_w + 8;
-            int tooltip_h = text_h + 8;
-            if (tooltip_w > 500)
-                tooltip_w = 500;
-            int tooltip_x = mx + 10;
-            int tooltip_y = my - 30;
-            if (tooltip_x + tooltip_w > dlg.w - 4)
-                tooltip_x = dlg.w - tooltip_w - 4;
-            if (tooltip_y < 4)
-                tooltip_y = my + 25;
-            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
-                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
-        }
-        }
         // Drawn last so the open list overlays the checkboxes below it
         bool terpChanged = ui_dropdown_above(R, terpRect, &terpIndex, terpNames, 4, &terpDropdownOpen, mx, my, mdown,
-                                             !modeLocked && mclick && (rightColumnCheckboxesEnabled || terpDropdownOpen));
-        if (!modeLocked && terpChanged && terpIndex != g_terp_mode)
+                                             mclick && (rightColumnCheckboxesEnabled || terpDropdownOpen));
+        if (terpChanged && terpIndex != g_terp_mode)
         {
             g_terp_mode = terpIndex;
             save_settings(g_current_bank_path[0] ? g_current_bank_path : NULL, *reverbType, *loopPlay);
