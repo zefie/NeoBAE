@@ -132,7 +132,8 @@ enum
     IDM_CURVE_BASE = 340,
     IDM_MODE_BASE = 350,
     IDM_DEVICE_BASE = 360,
-    IDM_REVERB_BASE = 400
+    IDM_REVERB_BASE = 400,
+    IDM_MAXV_BASE = 450
 };
 
 enum { REPEAT_OFF = 0, REPEAT_ALL = 1, REPEAT_ONE = 2 };
@@ -141,6 +142,8 @@ enum { VIS_CHANNELS = 0, VIS_SCOPE = 1, VIS_OFF = 2 };
 static const int kRates[] = {8000, 11025, 16000, 22050, 32000, 44100, 48000};
 static const char *const kTerpNames[] = {"Drop Sample", "2-Point", "Linear", "Sinc"};
 static const int kVoices[] = {16, 24, 32, 48, 64, 96};
+/* Max Voices: MIDI voice cap of the emulated device (WebTV / Nokia S40), as in zefidi. */
+static const int kMaxVoices[] = {4, 8, 12, 16, 20, 24, 32, 48, 64};
 static const char *const kCurveNames[] = {"NeoBAE S Curve", "Peaky S Curve", "WebTV Curve",
                                           "2x Exponential", "2x Linear", "No Curve"};
 static const char *const kModeNames[] = {"Standard", "WebTV", "Nokia S40"};
@@ -174,6 +177,7 @@ typedef struct
     int voices;
     int curve;        /* 0..5 */
     int mode;         /* BAEEngineMode */
+    int mode_poly;    /* engine mode voice cap; 0 = mode default */
     int device;       /* -1 = backend default */
     int chorus;       /* classic chorus */
     int lfo;          /* classic LFO */
@@ -494,6 +498,7 @@ static void settings_load(void)
     S.voices = clampi(ini_int("voices", 64), 8, 96);
     S.curve = clampi(ini_int("curve", 1), 0, 5);
     S.mode = clampi(ini_int("mode", 0), 0, 2);
+    S.mode_poly = clampi(ini_int("mode_polyphony", 0), 0, 64);
     S.device = ini_int("device", -1);
     S.chorus = ini_int("classic_chorus", 0) != 0;
     S.lfo = ini_int("classic_lfo", 0) != 0;
@@ -536,6 +541,7 @@ static void settings_save(void)
     ini_put("voices", S.voices);
     ini_put("curve", S.curve);
     ini_put("mode", S.mode);
+    ini_put("mode_polyphony", S.mode_poly);
     ini_put("device", S.device);
     ini_put("classic_chorus", S.chorus);
     ini_put("classic_lfo", S.lfo);
@@ -1252,6 +1258,22 @@ static void eng_close(void)
 #endif
 }
 
+/* BAE_SetEngineMode resets the voice cap to the mode default; reapply the
+ * user's Max Voices on top (Standard has no cap). */
+static void eng_apply_mode(void)
+{
+    BAE_SetEngineMode((BAEEngineMode)S.mode);
+    if (S.mode != BAE_ENGINE_MODE_STANDARD && S.mode_poly > 0)
+        BAE_SetEngineModePolyphony((int16_t)S.mode_poly);
+}
+
+static int mode_poly_now(void)
+{
+    if (S.mode == BAE_ENGINE_MODE_STANDARD)
+        return 0;
+    return S.mode_poly > 0 ? S.mode_poly : BAE_GetEngineModeDefaultPolyphony((BAEEngineMode)S.mode);
+}
+
 static BOOL eng_open(void)
 {
     BAEWinOSParameters parms;
@@ -1304,7 +1326,7 @@ static BOOL eng_open(void)
     BAEMixer_SetAudioTask(g_mixer, audio_task, g_mixer);
     BAE_SetClassicLFO(S.lfo ? TRUE : FALSE);
     BAE_SetClassicChorus(S.chorus ? TRUE : FALSE);
-    BAE_SetEngineMode((BAEEngineMode)S.mode);
+    eng_apply_mode();
     BAE_SetDefaultVelocityCurve(g_eff_curve);
     eng_apply_reverb();
     eng_load_bank();
@@ -2575,9 +2597,16 @@ static void paint_lcd(HDC dc)
     }
     lcd_line(dc, 3, buf, (g_exporting || (g_status[0] && GetTickCount() < g_status_until)) ? COL_ACCENT : COL_LCD_ON);
 
+    {
+        char modebuf[24];
+        if (mode_poly_now() > 0)
+            snprintf(modebuf, sizeof(modebuf), "%s %dV", kModeNames[S.mode], mode_poly_now());
+        else
+            xstrcpy(modebuf, kModeNames[S.mode], sizeof(modebuf));
     snprintf(buf, sizeof(buf), "TEMPO %d%%   KEY %+d   %s%s%s", S.tempo, S.transpose,
-             kModeNames[S.mode], S.shuffle ? "   SHUF" : "",
+             modebuf, S.shuffle ? "   SHUF" : "",
              S.repeat == REPEAT_ALL ? "   REP" : S.repeat == REPEAT_ONE ? "   REP 1" : "");
+    }
     lcd_line(dc, 4, buf, COL_LCD_MID);
 }
 
@@ -2905,6 +2934,7 @@ static void set_mode(int mode)
         return;
     }
     S.mode = mode;
+    S.mode_poly = mode == BAE_ENGINE_MODE_STANDARD ? 0 : BAE_GetEngineModeDefaultPolyphony((BAEEngineMode)mode);
     if (BAE_GetEngineModeDefaults((BAEEngineMode)mode, &rate, &terp, &curve))
     {
         S.rate = (int)rate;
@@ -2918,14 +2948,45 @@ static void set_mode(int mode)
         eng_reopen(); /* applies mode, curve and reverb on reopen */
     else
     {
-        BAE_SetEngineMode((BAEEngineMode)mode);
+        eng_apply_mode();
         BAE_SetDefaultVelocityCurve(g_eff_curve);
         if (g_song)
             BAESong_SetVelocityCurve(g_song, g_eff_curve);
         eng_apply_reverb();
     }
-    set_status("%s mode: %d Hz, %s, %s", kModeNames[mode], g_eff_rate, kTerpNames[g_eff_terp],
-               kCurveNames[g_eff_curve]);
+    if (mode_poly_now() > 0)
+        set_status("%s mode: %d Hz, %s, %s, %d voices", kModeNames[mode], g_eff_rate, kTerpNames[g_eff_terp],
+                   kCurveNames[g_eff_curve], mode_poly_now());
+    else
+        set_status("%s mode: %d Hz, %s, %s", kModeNames[mode], g_eff_rate, kTerpNames[g_eff_terp],
+                   kCurveNames[g_eff_curve]);
+}
+
+/* "Max Voices" submenu, appended to an engine mode menu. */
+static void append_max_voices(HMENU m)
+{
+    HMENU sub = CreatePopupMenu();
+    int cur = mode_poly_now();
+    UINT dis = S.mode == BAE_ENGINE_MODE_STANDARD ? MF_GRAYED : 0;
+    char buf[24];
+    int i;
+
+    for (i = 0; i < (int)COUNTOF(kMaxVoices); ++i)
+    {
+        snprintf(buf, sizeof(buf), "%d", kMaxVoices[i]);
+        AppendMenuA(sub, MF_STRING | (cur == kMaxVoices[i] ? MF_CHECKED : 0), IDM_MAXV_BASE + i, buf);
+    }
+    AppendMenuA(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuA(m, MF_POPUP | dis, (UINT_PTR)sub, dis ? "Max &Voices (no limit)" : "Max &Voices");
+}
+
+static void set_max_voices(int voices)
+{
+    if (S.mode == BAE_ENGINE_MODE_STANDARD)
+        return;
+    S.mode_poly = voices;
+    BAE_SetEngineModePolyphony((int16_t)voices);
+    set_status("%s max voices: %d", kModeNames[S.mode], voices);
 }
 
 static void set_reverb(int type)
@@ -3010,6 +3071,7 @@ static HMENU build_menu(void)
         BOOL avail = i == 0 || BAE_IsEngineModeAvailable((BAEEngineMode)i);
         AppendMenuA(sub, MF_STRING | (S.mode == i ? MF_CHECKED : 0) | (avail ? 0 : MF_GRAYED), IDM_MODE_BASE + i, kModeNames[i]);
     }
+    append_max_voices(sub);
     AppendMenuA(m, MF_POPUP, (UINT_PTR)sub, "Engine &Mode");
 
     out = CreatePopupMenu();
@@ -3118,6 +3180,7 @@ static void popup_modes(void)
         BOOL avail = i == 0 || BAE_IsEngineModeAvailable((BAEEngineMode)i);
         AppendMenuA(m, MF_STRING | (S.mode == i ? MF_CHECKED : 0) | (avail ? 0 : MF_GRAYED), IDM_MODE_BASE + i, kModeNames[i]);
     }
+    append_max_voices(m);
     show_menu(m, g_rc[C_MODE_NAME].left, g_rc[C_MODE_NAME].bottom);
 }
 
@@ -3194,6 +3257,11 @@ static void cmd(int id)
         BAE_SetDefaultVelocityCurve(g_eff_curve);
         if (g_song)
             BAESong_SetVelocityCurve(g_song, g_eff_curve);
+        return;
+    }
+    if (id >= IDM_MAXV_BASE && id < IDM_MAXV_BASE + (int)COUNTOF(kMaxVoices))
+    {
+        set_max_voices(kMaxVoices[id - IDM_MAXV_BASE]);
         return;
     }
     if (id >= IDM_MODE_BASE && id < IDM_MODE_BASE + 3)
