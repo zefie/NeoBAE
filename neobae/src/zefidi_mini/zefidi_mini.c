@@ -911,6 +911,34 @@ static BOOL type_is_audio(BAEFileType t)
         ;
 }
 
+/* RMF and ZMF share BAE_RMF; tell them apart from the container header
+ * (map ID 'IREZ'/'ZREZ' + big-endian version), as zefidi's info dialog does:
+ * version 2 and up is ZMF. Shows e.g. "ZMFv2"; plain RMF stays "RMF". */
+static void rmf_container_kind(const char *path, char *out, size_t n)
+{
+    unsigned char h[8];
+    unsigned long ver;
+    FILE *f = fopen(path, "rb");
+
+    if (!f)
+        return;
+    if (fread(h, 1, sizeof(h), f) != sizeof(h))
+    {
+        fclose(f);
+        return;
+    }
+    fclose(f);
+    if ((memcmp(h, "IREZ", 4) && memcmp(h, "ZREZ", 4)))
+        return;
+    ver = ((unsigned long)h[4] << 24) | ((unsigned long)h[5] << 16) |
+          ((unsigned long)h[6] << 8) | (unsigned long)h[7];
+    if (ver >= 2)
+        _snprintf(out, n, "ZMFv%lu", ver);
+    else if (!memcmp(h, "ZREZ", 4))
+        xstrcpy(out, "ZMF", n);
+    out[n - 1] = '\0';
+}
+
 static BOOL eng_load(const char *path)
 {
     BAEFileType ft;
@@ -924,6 +952,8 @@ static BOOL eng_load(const char *path)
     if (ft == BAE_INVALID_TYPE)
         return FALSE;
     xstrcpy(g_cur_kind, kind_name(ft), sizeof(g_cur_kind));
+    if (ft == BAE_RMF)
+        rmf_container_kind(path, g_cur_kind, sizeof(g_cur_kind));
 
 #if USE_SF2_SUPPORT == TRUE
     GM_ResetSF2();
