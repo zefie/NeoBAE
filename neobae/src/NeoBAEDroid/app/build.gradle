@@ -12,8 +12,8 @@ android {
         applicationId = "com.zefie.NeoBAEDroid"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.21"
+        versionCode = 23
+        versionName = "1.0.22"
         ndk {
             abiFilters += ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
         }
