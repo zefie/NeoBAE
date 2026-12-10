@@ -759,8 +759,9 @@ JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1isEngineModeAvailable
 	return (jboolean)(BAE_IsEngineModeAvailable((BAEEngineMode)mode) ? JNI_TRUE : JNI_FALSE);
 }
 
-/* {sampleRateHz, terpMode, velocityCurve, defaultReverb} the mode starts with
-   (defaultReverb -1: keep the current reverb), or null for an unknown mode */
+/* {sampleRateHz, terpMode, velocityCurve, defaultReverb, polyphony} the mode
+   starts with (defaultReverb -1: keep the current reverb; polyphony 0: no
+   cap), or null for an unknown mode */
 JNIEXPORT jintArray JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModeSettings
 	(JNIEnv* env, jclass clazz, jint mode)
 {
@@ -768,7 +769,7 @@ JNIEXPORT jintArray JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModeSettings
 	BAETerpMode terp;
 	int16_t curve;
 	BAEReverbType reverb;
-	jint vals[4];
+	jint vals[5];
 	jintArray out;
 	(void)clazz;
 	if (!BAE_GetEngineModeDefaults((BAEEngineMode)mode, &rate, &terp, &curve))
@@ -777,9 +778,10 @@ JNIEXPORT jintArray JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModeSettings
 	vals[1] = (jint)terp;
 	vals[2] = (jint)curve;
 	vals[3] = BAE_GetEngineModeDefaultReverb((BAEEngineMode)mode, &reverb) ? (jint)reverb : -1;
-	out = (*env)->NewIntArray(env, 4);
+	vals[4] = (jint)BAE_GetEngineModeDefaultPolyphony((BAEEngineMode)mode);
+	out = (*env)->NewIntArray(env, 5);
 	if (out)
-		(*env)->SetIntArrayRegion(env, out, 0, 4, vals);
+		(*env)->SetIntArrayRegion(env, out, 0, 5, vals);
 	return out;
 }
 

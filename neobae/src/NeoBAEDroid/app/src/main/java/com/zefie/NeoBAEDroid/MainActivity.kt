@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val prefs = getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                     Mixer.setDLSCompatibilityMode(prefs.getBoolean("dls_compatibility_mode", true))
-                    Mixer.setEngineMode(NeoBAEPrefs.loadEngineMode(prefs))
+                    NeoBAEPrefs.applyEngineMode(NeoBAEPrefs.loadEngineMode(prefs), prefs.getInt(NeoBAEPrefs.KEY_MODE_POLYPHONY, 0))
                 } catch (_: Exception) {
                 }
             }

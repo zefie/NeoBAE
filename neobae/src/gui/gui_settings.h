@@ -69,6 +69,8 @@ typedef struct
 #endif
     bool has_engine_mode;
     int engine_mode; /* BAEEngineMode: 0 Standard, 1 WebTV, 2 Nokia S40 */
+    bool has_mode_polyphony;
+    int mode_polyphony; /* MIDI voice cap in WebTV / Nokia S40 mode, 0 = mode default */
     bool has_classic_lfo;
     bool classic_lfo_enabled;
     bool has_terp_mode;
@@ -157,7 +159,12 @@ extern bool g_classic_chorus_enabled;
    switches the sample rate, interpolation, velocity curve and reverb to the
    mode's defaults; the user may change them afterwards. */
 extern int g_engine_mode;
+/* MIDI voice cap while WebTV / Nokia S40 mode is on (0 = mode default).
+   Picking a mode resets it to that mode's default; the user may change it. */
+extern int g_mode_polyphony;
 int gui_engine_mode(void);
+/* Applies g_engine_mode and g_mode_polyphony to the current mixer. */
+void gui_apply_engine_mode(void);
 extern bool g_classic_lfo_enabled;
 extern int g_terp_mode;
 extern bool g_output_16bit;

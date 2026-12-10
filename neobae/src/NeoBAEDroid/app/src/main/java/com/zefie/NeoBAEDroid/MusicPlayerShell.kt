@@ -131,6 +131,7 @@ fun NewMusicPlayerScreen(
     fixPanLfoBias: Boolean,
     classicChorus: Boolean,
     engineMode: Int,
+    modePolyphony: Int,
     dlsCompatibilityMode: Boolean,
     normalizePlayback: Boolean,
     exportCodec: Int,
@@ -144,6 +145,7 @@ fun NewMusicPlayerScreen(
     onFixPanLfoChange: (Boolean) -> Unit,
     onClassicChorusChange: (Boolean) -> Unit,
     onEngineModeChange: (Int) -> Unit,
+    onModePolyphonyChange: (Int) -> Unit,
     onDLSCompatibilityModeChange: (Boolean) -> Unit,
     onNormalizePlaybackChange: (Boolean) -> Unit,
     onExportCodecChange: (Int) -> Unit,
@@ -658,6 +660,7 @@ fun NewMusicPlayerScreen(
                     fixPanLfoBias = fixPanLfoBias,
                     classicChorus = classicChorus,
                     engineMode = engineMode,
+                    modePolyphony = modePolyphony,
                     dlsCompatibilityMode = dlsCompatibilityMode,
                     normalizePlayback = normalizePlayback,
                     exportCodec = exportCodec,
@@ -671,6 +674,7 @@ fun NewMusicPlayerScreen(
                     onFixPanLfoChange = onFixPanLfoChange,
                     onClassicChorusChange = onClassicChorusChange,
                     onEngineModeChange = onEngineModeChange,
+                    onModePolyphonyChange = onModePolyphonyChange,
                     onDLSCompatibilityModeChange = { enabled ->
                         HomeFragment.dlsCompatibilityMode.value = enabled
                         Mixer.setDLSCompatibilityMode(enabled)

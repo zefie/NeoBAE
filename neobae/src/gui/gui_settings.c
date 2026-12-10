@@ -57,12 +57,13 @@ static int g_settings_my = -10000;
 static bool g_settings_mdown = false;
 static bool g_settings_mclick = false;
 static bool engineModeDropdownOpen = false;
+static bool modePolyDropdownOpen = false;
 static int g_settings_wheel_delta = 0;
 
 typedef struct {
     int w, h;
     int lfoOff, terpOff, bitOff, stereoOff;
-    int modeOff;
+    int modeOff, polyOff;
 #if SUPPORT_MIDI_HW == TRUE
     int midiOff;
 #endif
@@ -81,6 +82,9 @@ static SettingsDlgMetrics settings_metrics(void)
     /* Engine mode dropdown sits after chorus; LFO and everything below move down. */
     m.modeOff = m.lfoOff;
     m.lfoOff += 36;
+    /* Max Voices (engine mode polyphony) sits under the mode dropdown. */
+    m.polyOff = m.lfoOff - 4;
+    m.lfoOff += 32;
     m.terpOff = m.lfoOff + 32;
     m.bitOff = m.terpOff + 28;
     m.stereoOff = m.bitOff + 24;
@@ -108,6 +112,7 @@ static void settings_close_dropdowns(void)
     g_sampleRateDropdownOpen = false;
     g_exportDropdownOpen = false;
     engineModeDropdownOpen = false;
+    modePolyDropdownOpen = false;
 #if SUPPORT_MIDI_HW == TRUE
     g_midi_input_device_dd_open = false;
     g_midi_output_device_dd_open = false;
@@ -375,6 +380,14 @@ bool g_panfix_enabled = true;
 bool g_classic_chorus_enabled = false;
 #endif
 int g_engine_mode = BAE_ENGINE_MODE_STANDARD;
+int g_mode_polyphony = 0;
+
+void gui_apply_engine_mode(void)
+{
+    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode()); /* resets the cap to the mode default */
+    if (gui_engine_mode() != BAE_ENGINE_MODE_STANDARD && g_mode_polyphony > 0)
+        BAE_SetEngineModePolyphony((int16_t)g_mode_polyphony);
+}
 
 int gui_engine_mode(void)
 {
@@ -602,6 +615,11 @@ Settings load_settings(void)
             settings.engine_mode = atoi(line + 12);
             settings.has_engine_mode = true;
         }
+        else if (strncmp(line, "mode_polyphony=", 15) == 0)
+        {
+            settings.mode_polyphony = atoi(line + 15);
+            settings.has_mode_polyphony = true;
+        }
         else if (strncmp(line, "webtv_mode_enabled=", 19) == 0)
         {
             /* Older settings files: the WebTV Mode checkbox. */
@@ -743,6 +761,7 @@ void save_settings(const char *last_bank_path, int reverb_type, bool loop_enable
         fprintf(f, "classic_chorus_enabled=%d\n", g_classic_chorus_enabled ? 1 : 0);
 #endif
         fprintf(f, "engine_mode=%d\n", g_engine_mode);
+        fprintf(f, "mode_polyphony=%d\n", g_mode_polyphony);
         fprintf(f, "classic_lfo_enabled=%d\n", g_classic_lfo_enabled ? 1 : 0);
         if (g_bae.mixer)
         {
@@ -969,6 +988,10 @@ void save_full_settings(const Settings *settings)
         {
             fprintf(f, "engine_mode=%d\n", settings->engine_mode);
         }
+        if (settings->has_mode_polyphony)
+        {
+            fprintf(f, "mode_polyphony=%d\n", settings->mode_polyphony);
+        }
         if (settings->has_classic_lfo)
         {
             fprintf(f, "classic_lfo_enabled=%d\n", settings->classic_lfo_enabled ? 1 : 0);
@@ -1150,6 +1173,10 @@ void apply_settings_to_ui(const Settings *settings, int *transpose, int *tempo, 
     if (settings->has_engine_mode)
     {
         g_engine_mode = settings->engine_mode;
+    }
+    if (settings->has_mode_polyphony)
+    {
+        g_mode_polyphony = settings->mode_polyphony;
     }
     if (settings->has_classic_lfo)
     {
@@ -1999,7 +2026,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     // Note: ui_dropdown_two_column handles the button click internally, so we don't handle clicks here
 #endif
     // Right column controls (checkboxes)
-    bool rightColumnCheckboxesEnabled = !(g_volumeCurveDropdownOpen || g_sampleRateDropdownOpen || g_exportDropdownOpen || g_midi_input_device_dd_open || g_midi_output_device_dd_open || g_midiRecordFormatDropdownOpen || terpDropdownOpen || engineModeDropdownOpen);
+    bool rightColumnCheckboxesEnabled = !(g_volumeCurveDropdownOpen || g_sampleRateDropdownOpen || g_exportDropdownOpen || g_midi_input_device_dd_open || g_midi_output_device_dd_open || g_midiRecordFormatDropdownOpen || terpDropdownOpen || engineModeDropdownOpen || modePolyDropdownOpen);
 
     Rect kbRect = {rightX, dlg.y + 36, 18, 18};
     if (!rightColumnCheckboxesEnabled)
@@ -2108,6 +2135,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
             BAETerpMode modeTerp;
             int16_t modeCurve;
             g_engine_mode = modeValues[modeIndex];
+            g_mode_polyphony = BAE_GetEngineModeDefaultPolyphony((BAEEngineMode)g_engine_mode);
             if (BAE_GetEngineModeDefaults((BAEEngineMode)g_engine_mode, &modeRate, &modeTerp, &modeCurve))
             {
                 g_sample_rate_hz = (int)modeRate;
@@ -2151,6 +2179,67 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         if (rightColumnCheckboxesEnabled && !engineModeDropdownOpen && point_in(mx, my, modeFullRect))
         {
             const char *tooltip_text = "Emulate a device's synth; sets its rate, interpolation, curve and reverb";
+            int text_w = 0, text_h = 0;
+            measure_text(tooltip_text, &text_w, &text_h);
+            int tooltip_w = text_w + 8;
+            int tooltip_h = text_h + 8;
+            if (tooltip_w > 500)
+                tooltip_w = 500;
+            int tooltip_x = mx + 10;
+            int tooltip_y = my - 30;
+            if (tooltip_x + tooltip_w > dlg.w - 4)
+                tooltip_x = dlg.w - tooltip_w - 4;
+            if (tooltip_y < 4)
+                tooltip_y = my + 25;
+            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, tooltip_text,
+                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
+        }
+
+        /* Max Voices: MIDI voice cap of the emulated device (WebTV / Nokia S40
+           only). SP-MIDI songs mute channels against it. Applies live. */
+        static const int kPolyValues[] = {8, 12, 16, 20, 24, 32, 48, 64};
+        static const char *kPolyNames[] = {"8", "12", "16", "20", "24", "32", "48", "64"};
+        const int polyCount = (int)(sizeof(kPolyValues) / sizeof(kPolyValues[0]));
+        bool polyEnabled = (gui_engine_mode() != BAE_ENGINE_MODE_STANDARD);
+        int polyCur = g_mode_polyphony > 0 ? g_mode_polyphony
+                                           : BAE_GetEngineModeDefaultPolyphony((BAEEngineMode)gui_engine_mode());
+        int polyIndex = 0;
+        for (int i = 0; i < polyCount; i++)
+        {
+            if (abs(kPolyValues[i] - polyCur) < abs(kPolyValues[polyIndex] - polyCur))
+                polyIndex = i;
+        }
+        int polyY = dlg.y + met.polyOff;
+        draw_text(R, rightX, polyY + 4, "Max Voices:", g_text_color);
+        Rect polyRect = {rightX + 100, polyY, 130, 24};
+        if (!polyEnabled)
+        {
+            modePolyDropdownOpen = false;
+            SDL_Color pbg = g_button_base;
+            SDL_Color ptxt = g_button_text;
+            pbg.a = 180;
+            ptxt.a = 180;
+            draw_rect(R, polyRect, pbg);
+            draw_frame(R, polyRect, g_button_border);
+            draw_text(R, polyRect.x + 6, polyRect.y + 3, "No limit", ptxt);
+            draw_text(R, polyRect.x + polyRect.w - 16, polyRect.y + 3, "v", ptxt);
+        }
+        else
+        {
+            bool polyChanged = ui_dropdown_above(R, polyRect, &polyIndex, kPolyNames, polyCount, &modePolyDropdownOpen, mx, my, mdown,
+                                                 mclick && (rightColumnCheckboxesEnabled || modePolyDropdownOpen));
+            if (polyChanged && polyIndex >= 0 && polyIndex < polyCount)
+            {
+                g_mode_polyphony = kPolyValues[polyIndex];
+                BAE_SetEngineModePolyphony((int16_t)g_mode_polyphony);
+                save_settings(g_current_bank_path[0] ? g_current_bank_path : NULL, *reverbType, *loopPlay);
+            }
+        }
+        Rect polyFullRect = {rightX, polyY, 230, 24};
+        if (rightColumnCheckboxesEnabled && point_in(mx, my, polyFullRect))
+        {
+            const char *tooltip_text = polyEnabled ? "MIDI voices of the emulated device; SP-MIDI songs drop channels to fit"
+                                                   : "Only used in WebTV and Nokia S40 modes";
             int text_w = 0, text_h = 0;
             measure_text(tooltip_text, &text_w, &text_h);
             int tooltip_w = text_w + 8;
@@ -2632,6 +2721,7 @@ void settings_init(void)
     g_classic_chorus_enabled = false;
 #endif
     g_engine_mode = BAE_ENGINE_MODE_STANDARD;
+    g_mode_polyphony = 0;
     g_classic_lfo_enabled = false;
     g_terp_mode = BAE_LINEAR_INTERPOLATION;
     g_output_16bit = true;

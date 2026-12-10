@@ -80,6 +80,7 @@ fun SettingsScreenContent(
     fixPanLfoBias: Boolean,
     classicChorus: Boolean,
     engineMode: Int,
+    modePolyphony: Int,
     dlsCompatibilityMode: Boolean,
     normalizePlayback: Boolean,
     exportCodec: Int,
@@ -93,6 +94,7 @@ fun SettingsScreenContent(
     onFixPanLfoChange: (Boolean) -> Unit,
     onClassicChorusChange: (Boolean) -> Unit,
     onEngineModeChange: (Int) -> Unit,
+    onModePolyphonyChange: (Int) -> Unit,
     onDLSCompatibilityModeChange: (Boolean) -> Unit,
     onNormalizePlaybackChange: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
@@ -425,6 +427,7 @@ fun SettingsScreenContent(
     
     val curveOptions = listOf("NeoBAE S Curve", "Peaky S Curve", "WebTV Curve", "2x Exponential", "2x Linear", "No Curve")
     var engineModeExpanded by remember { mutableStateOf(false) }
+    var modePolyExpanded by remember { mutableStateOf(false) }
     val exportCodecOptions = listOf("WAV", "OGG", "FLAC")
     val searchLimitOptions = listOf(
         250 to "250",
@@ -1971,7 +1974,47 @@ fun SettingsScreenContent(
                     }
                 }
                 Text(
-                    text = "Emulates a device's synth (WebTV or Nokia S40). Sets the device's sample rate, interpolation, velocity curve and reverb; the curve and reverb can be changed afterwards.",
+                    text = "Emulates a device's synth (WebTV or Nokia S40). Sets the device's sample rate, interpolation, velocity curve, reverb and voice count; the curve, reverb and voice count can be changed afterwards.",
+                    style = MaterialTheme.typography.caption,
+                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                // Max Voices: MIDI voice cap of the emulated device (WebTV / Nokia S40 only).
+                val polyEnabled = engineMode != com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD
+                val polyCurrent = if (modePolyphony > 0) modePolyphony else NeoBAEPrefs.engineDefaultPolyphony(engineMode)
+                Text(
+                    text = "Max Voices",
+                    style = MaterialTheme.typography.subtitle2,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                )
+                Box {
+                    OutlinedButton(
+                        onClick = { modePolyExpanded = true },
+                        enabled = polyEnabled,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (polyEnabled) polyCurrent.toString() else "No limit",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(
+                        expanded = modePolyExpanded && polyEnabled,
+                        onDismissRequest = { modePolyExpanded = false }
+                    ) {
+                        NeoBAEPrefs.MODE_POLYPHONY_OPTIONS.forEach { voices ->
+                            DropdownMenuItem(onClick = {
+                                modePolyExpanded = false
+                                onModePolyphonyChange(voices)
+                            }) {
+                                Text(voices.toString())
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = if (polyEnabled) "Voices of the emulated device; SP-MIDI songs drop channels to fit." else "Only used in WebTV and Nokia S40 modes.",
                     style = MaterialTheme.typography.caption,
                     color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(top = 4.dp)

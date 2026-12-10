@@ -856,6 +856,7 @@ class HomeFragment : Fragment() {
                     fixPanLfoBias.value = prefs.getBoolean("fix_pan_lfo_bias", true)
                     classicChorus.value = prefs.getBoolean("classic_chorus", false)
                     engineMode.value = NeoBAEPrefs.loadEngineMode(prefs)
+                    NeoBAEPrefs.modePolyphony.value = prefs.getInt(NeoBAEPrefs.KEY_MODE_POLYPHONY, 0)
                     dlsCompatibilityMode.value = prefs.getBoolean("dls_compatibility_mode", true)
                     normalizePlayback.value = prefs.getBoolean("normalize_playback", false)
                     exportCodec.value = prefs.getInt("export_codec", 2) // Default to OGG
@@ -1157,6 +1158,7 @@ class HomeFragment : Fragment() {
                         fixPanLfoBias = fixPanLfoBias.value,
                         classicChorus = classicChorus.value,
                         engineMode = engineMode.value,
+                        modePolyphony = NeoBAEPrefs.modePolyphony.value,
                         dlsCompatibilityMode = dlsCompatibilityMode.value,
                         normalizePlayback = normalizePlayback.value,
                         exportCodec = exportCodec.value,
@@ -1217,6 +1219,9 @@ class HomeFragment : Fragment() {
                             engineMode.value = mode
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                             prefs.edit().putInt(NeoBAEPrefs.KEY_ENGINE_MODE, mode).apply()
+                            val modePoly = NeoBAEPrefs.engineDefaultPolyphony(mode)
+                            NeoBAEPrefs.modePolyphony.value = modePoly
+                            prefs.edit().putInt(NeoBAEPrefs.KEY_MODE_POLYPHONY, modePoly).apply()
                             // Switch to the mode's velocity curve and reverb (nothing is
                             // locked: the user may change them afterwards). The mixer is
                             // rebuilt below at the mode's rate and interpolation.
@@ -1232,6 +1237,13 @@ class HomeFragment : Fragment() {
                                 }
                             }
                             applyEngineModeChange()
+                        },
+                        onModePolyphonyChange = { voices ->
+                            NeoBAEPrefs.modePolyphony.value = voices
+                            val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
+                            prefs.edit().putInt(NeoBAEPrefs.KEY_MODE_POLYPHONY, voices).apply()
+                            // Applies live: notes beyond the cap are stolen as they start.
+                            if (Mixer.getMixer() != null) Mixer.setEngineModePolyphony(voices)
                         },
                         onDLSCompatibilityModeChange = { enabled ->
                             dlsCompatibilityMode.value = enabled
@@ -1616,7 +1628,7 @@ class HomeFragment : Fragment() {
                                         Mixer.setDefaultReverb(reverbType.value)
                                         Mixer.setSpanDCFix(fixPanLfoBias.value)
                                         Mixer.setClassicChorus(classicChorus.value)
-                                        Mixer.setEngineMode(engineMode.value)
+                                        NeoBAEPrefs.applyEngineMode()
                                         Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                         // Re-apply Neo Reverb custom parameters after mixer recreation.
                                         val prefs = ctx.getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
@@ -2282,6 +2294,7 @@ class HomeFragment : Fragment() {
         if (Mixer.getMixer() == null) {
             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", android.content.Context.MODE_PRIVATE)
             HomeFragment.engineMode.value = NeoBAEPrefs.loadEngineMode(prefs)
+            NeoBAEPrefs.modePolyphony.value = prefs.getInt(NeoBAEPrefs.KEY_MODE_POLYPHONY, 0)
             val status = Mixer.create(requireActivity().assets, NeoBAEPrefs.engineRate(), NeoBAEPrefs.engineTerp(), 64, 8, 64)
             if (status != 0) {
                 Toast.makeText(requireContext(), "Failed to recreate mixer: $status", Toast.LENGTH_SHORT).show()
@@ -2337,7 +2350,7 @@ class HomeFragment : Fragment() {
                 HomeFragment.classicChorus.value = classicChorusPref
                 Mixer.setClassicChorus(classicChorusPref)
                 // Restore engine mode (before any song starts: it sets reset defaults)
-                Mixer.setEngineMode(HomeFragment.engineMode.value)
+                NeoBAEPrefs.applyEngineMode()
                 // If we have an active song, apply the curve immediately.
                 try {
                     currentSong?.let { song ->
@@ -3605,7 +3618,7 @@ class HomeFragment : Fragment() {
                                     Mixer.setDefaultReverb(reverbType.value)
                                     Mixer.setSpanDCFix(fixPanLfoBias.value)
                                     Mixer.setClassicChorus(classicChorus.value)
-                                    Mixer.setEngineMode(engineMode.value)
+                                    NeoBAEPrefs.applyEngineMode()
                                     Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                     val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                                     val currentReverb = prefs.getInt("default_reverb", reverbType.value)
@@ -3790,7 +3803,7 @@ class HomeFragment : Fragment() {
                                 Mixer.setDefaultReverb(reverbType.value)
                                 Mixer.setSpanDCFix(fixPanLfoBias.value)
                                 Mixer.setClassicChorus(classicChorus.value)
-                                Mixer.setEngineMode(engineMode.value)
+                                NeoBAEPrefs.applyEngineMode()
                                 Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                 val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                                 val currentReverb = prefs.getInt("default_reverb", reverbType.value)

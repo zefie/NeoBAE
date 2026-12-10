@@ -631,6 +631,10 @@ int main(int argc, char *argv[])
     {
         g_engine_mode = settings.engine_mode;
     }
+    if (settings.has_mode_polyphony)
+    {
+        g_mode_polyphony = settings.mode_polyphony;
+    }
 #if BAE_FIX_SPAN_DC
     if (settings.has_panfix)
     {
@@ -662,7 +666,7 @@ int main(int argc, char *argv[])
 #if BAE_CLASSIC_CHORUS
     BAE_SetClassicChorus(g_classic_chorus_enabled ? TRUE : FALSE);
 #endif
-    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
+    gui_apply_engine_mode();
     BAE_SetClassicLFO(g_classic_lfo_enabled ? TRUE : FALSE);
 
 #if SUPPORT_BAESCRIPT == TRUE

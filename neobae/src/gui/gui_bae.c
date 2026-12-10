@@ -967,7 +967,7 @@ bool bae_init(int sampleRateHz)
 
     gui_apply_eq_from_settings();
     BAE_SetClassicLFO(g_classic_lfo_enabled ? TRUE : FALSE);
-    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
+    gui_apply_engine_mode();
 
     BAE_PRINTF("BAE initialized: %d Hz\n", sampleRateHz);
 
@@ -2530,7 +2530,7 @@ bool recreate_mixer_and_restore(int sampleRateHz, int reverbType,
 #endif
     // Before the song reload below: its controller reset picks the default pans
     // and the mode's reset defaults.
-    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
+    gui_apply_engine_mode();
     // reverbType may be a UI index beyond BAE_REVERB_TYPE_COUNT when using custom presets
     bae_set_reverb(reverbType);
     BAEMixer_SetMasterVolume(g_bae.mixer, FLOAT_TO_UNSIGNED_FIXED(1.0));

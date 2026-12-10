@@ -30,6 +30,11 @@ object NeoBAEPrefs {
     val engineMode = mutableStateOf(0)
 
     const val KEY_ENGINE_MODE = "engine_mode"
+    const val KEY_MODE_POLYPHONY = "mode_polyphony"
+    // MIDI voice cap while WebTV / Nokia S40 is on (0 = mode default); picking
+    // a mode resets it to that mode's default.
+    val modePolyphony = mutableStateOf(0)
+    val MODE_POLYPHONY_OPTIONS = listOf(8, 12, 16, 20, 24, 32, 48, 64)
     val ENGINE_MODE_NAMES = listOf("Standard", "WebTV", "Nokia S40")
 
     /** Saved engine mode; migrates the old "webtv_mode" checkbox. */
@@ -47,6 +52,14 @@ object NeoBAEPrefs {
 
     fun engineRate(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(0) ?: 44100
     fun engineTerp(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(1) ?: 2
+    fun engineDefaultPolyphony(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.getOrNull(4) ?: 0
+
+    /** Applies the engine mode and its voice cap to the current mixer. */
+    fun applyEngineMode(mode: Int = engineMode.value, polyphony: Int = modePolyphony.value) {
+        com.zefie.NeoBAE.Mixer.setEngineMode(mode) // resets the cap to the mode default
+        if (mode != com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD && polyphony > 0)
+            com.zefie.NeoBAE.Mixer.setEngineModePolyphony(polyphony)
+    }
     // Native DLS compatibility mode (disables MobileBAE quirks, off by default)
     val dlsCompatibilityMode = mutableStateOf(true) /* default on for new installs */
     // Optional whole-song peak normalize via MIDI+patch estimate (off by default)
