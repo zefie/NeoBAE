@@ -34,7 +34,7 @@ object NeoBAEPrefs {
     // MIDI voice cap while WebTV / Nokia S40 is on (0 = mode default); picking
     // a mode resets it to that mode's default.
     val modePolyphony = mutableStateOf(0)
-    val MODE_POLYPHONY_OPTIONS = listOf(8, 12, 16, 20, 24, 32, 48, 64)
+    val MODE_POLYPHONY_OPTIONS = listOf(4, 8, 12, 16, 20, 24, 32, 48, 64)
     val ENGINE_MODE_NAMES = listOf("Standard", "WebTV", "Nokia S40")
 
     /** Saved engine mode; migrates the old "webtv_mode" checkbox. */

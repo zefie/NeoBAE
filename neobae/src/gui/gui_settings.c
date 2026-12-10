@@ -2197,8 +2197,8 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
 
         /* Max Voices: MIDI voice cap of the emulated device (WebTV / Nokia S40
            only). SP-MIDI songs mute channels against it. Applies live. */
-        static const int kPolyValues[] = {8, 12, 16, 20, 24, 32, 48, 64};
-        static const char *kPolyNames[] = {"8", "12", "16", "20", "24", "32", "48", "64"};
+        static const int kPolyValues[] = {4, 8, 12, 16, 20, 24, 32, 48, 64};
+        static const char *kPolyNames[] = {"4", "8", "12", "16", "20", "24", "32", "48", "64"};
         const int polyCount = (int)(sizeof(kPolyValues) / sizeof(kPolyValues[0]));
         bool polyEnabled = (gui_engine_mode() != BAE_ENGINE_MODE_STANDARD);
         int polyCur = g_mode_polyphony > 0 ? g_mode_polyphony
