@@ -33,7 +33,6 @@
 #if USE_SF2_SUPPORT == TRUE && _USING_FLUIDLITE == TRUE
 #ifdef _WIN32
 #include <windows.h>
-#include <psapi.h>
 #elif defined(__linux__)
 #include <link.h>
 #endif
@@ -852,20 +851,43 @@ int is_libinstpatch_loaded_callback(struct dl_phdr_info *info, size_t size, void
 
 bool is_libinstpatch_loaded(void) {
 #ifdef _WIN32
+    /* Resolve EnumProcessModules at runtime: Win7+ exports it from kernel32
+     * as K32EnumProcessModules, NT4-Vista need psapi.dll, and Win9x has
+     * neither (a static import would stop the program loading there). */
+    typedef BOOL (WINAPI *EnumProcessModulesFn)(HANDLE, HMODULE *, DWORD, LPDWORD);
+    EnumProcessModulesFn pEnumProcessModules = NULL;
+    HMODULE hPsapi = NULL;
     HMODULE hMods[1024];
     DWORD cbNeeded;
+    bool found = false;
 
-    if (EnumProcessModules(GetCurrentProcess(), hMods, sizeof(hMods), &cbNeeded)) {
+    pEnumProcessModules = (EnumProcessModulesFn)(void *)GetProcAddress(
+        GetModuleHandleA("kernel32.dll"), "K32EnumProcessModules");
+    if (!pEnumProcessModules) {
+        hPsapi = LoadLibraryA("psapi.dll");
+        if (hPsapi)
+            pEnumProcessModules = (EnumProcessModulesFn)(void *)GetProcAddress(hPsapi, "EnumProcessModules");
+    }
+    if (!pEnumProcessModules) {
+        if (hPsapi)
+            FreeLibrary(hPsapi);
+        return false;
+    }
+
+    if (pEnumProcessModules(GetCurrentProcess(), hMods, sizeof(hMods), &cbNeeded)) {
         for (unsigned i = 0; i < (cbNeeded / sizeof(HMODULE)); i++) {
             char szModName[MAX_PATH];
             if (GetModuleFileNameA(hMods[i], szModName, sizeof(szModName))) {
                 if (strstr(szModName, "libinstpatch")) {
-                    return true; // Found
+                    found = true;
+                    break;
                 }
             }
         }
     }
-    return false;
+    if (hPsapi)
+        FreeLibrary(hPsapi);
+    return found;
 #else
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
     return false; // dl_iterate_phdr not supported in Emscripten or macOS

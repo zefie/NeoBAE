@@ -221,6 +221,8 @@ set(BAE_NBEDITOR_FONT_ITALIC "${CMAKE_CURRENT_SOURCE_DIR}/neobae/src/thirdparty/
 option(USE_SDL2 "Prefer SDL2 as the platform backend (default if SDL2 is found and SDL3 is not found)" OFF)
 option(BUILD_PLAYBAE "Build playbae when a non-Dummy/non-Ansi backend is selected" ON)
 option(BUILD_ZEFIDI "Build zefidi when SDL2/SDL3 backend and matching SDL_ttf are available" ON)
+option(BUILD_ZEFIDI_MINI "Build zefidi mini (compact Win32/GDI player, Windows 95/98 compatible; Windows only)" ON)
+option(NEOBAE_WIN9X "Target Windows 95/98/ME: link import shims for APIs Win9x lacks into every executable (32-bit GNU mingw-w64, static libneobae)" OFF)
 option(BUILD_CLITOOLS "Build CLI tools (songtool, rmfutil, rmiutil, xmfutil, sf2-hsb, mod2rmf, bankrecomp, ringtone2mid, …)" ON)
 option(BUILD_NBEDITOR "Build NeoBAE Editor (Dear ImGui + SDL3 or SDL2); requires BAE_ENABLE_RMF_EDITOR" ON)
 option(BUILD_DEBUG_INFO "Emit debug symbols / PDBs for executables and libneobae" OFF)
@@ -1991,6 +1993,26 @@ else()
 endif()
 target_compile_features(neobae PUBLIC c_std_99)
 
+
+# Windows 95/98/ME: satisfy the few imports Win9x system DLLs do not export
+# (libgcc gthr-win32, LZMA, libFLAC) with runtime-dispatching shims. The shim
+# must be linked as an object into each executable, so it is an INTERFACE
+# source of neobae; a shared libneobae.dll gets its own copy as well.
+if(NEOBAE_WIN9X)
+  set(NEOBAE_WIN9X_COMPAT_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/neobae/src/BAE_Source/Platform/BAE_API_Win9x_Compat.c")
+  if(NOT (MINGW AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_SIZEOF_VOID_P EQUAL 4))
+    message(WARNING "NEOBAE_WIN9X needs a 32-bit GNU mingw-w64 toolchain (msvcrt, win32 threads); the shims are inactive for this compiler.")
+  endif()
+  if(NOT BAE_PLATFORM STREQUAL "WinOS")
+    message(WARNING "NEOBAE_WIN9X: BAE_PLATFORM is ${BAE_PLATFORM}; only the WinOS backend (waveOut/DirectSound) runs on Windows 9x.")
+  endif()
+  target_sources(neobae INTERFACE "$<BUILD_INTERFACE:${NEOBAE_WIN9X_COMPAT_SOURCE}>")
+  if(NEOBAE_SHARED_LIBNEOBAE)
+    target_sources(neobae PRIVATE "${NEOBAE_WIN9X_COMPAT_SOURCE}")
+  endif()
+  message(STATUS "NEOBAE_WIN9X: linking Win9x import shims into executables")
+endif()
+
 if(MINGW)
   # On MinGW use winpthread directly; Threads::Threads can map to -lpthread and cause unused-link warnings.
   target_link_libraries(neobae ${NEOBAE_DEP_LINK_VISIBILITY} ${NEOBAE_WINPTHREAD_LINK_ITEM})
@@ -2241,6 +2263,31 @@ if(BUILD_ZEFIDI)
     endif()
   else()
     message(STATUS "Skipping BUILD_ZEFIDI because no usable SDL2/SDL3 + SDL_ttf combination was found.")
+  endif()
+endif()
+
+# zefidi mini: compact Win32/GDI player for 640x480 screens and Windows 9x.
+if(BUILD_ZEFIDI_MINI)
+  if(WIN32)
+    if(NOT BAE_PLATFORM STREQUAL "WinOS")
+      message(STATUS "zefidi mini: BAE_PLATFORM=${BAE_PLATFORM} (use WinOS for Windows 9x support)")
+    endif()
+    set(ZEFIDI_MINI_SOURCES neobae/src/zefidi_mini/zefidi_mini.c)
+    if((MINGW OR MSVC) AND NEOBAE_RC_ENABLED)
+      neobae_configure_rc(zefidi_mini ZEFIDI_MINI_VERSION_RC "${VERSION_ICO_RC_IN}" "zefidi mini - Powered by NeoBAE" "zefidi_mini.exe" "1" "zefidi_mini.ico")
+      list(APPEND ZEFIDI_MINI_SOURCES "${ZEFIDI_MINI_VERSION_RC}")
+    endif()
+    add_executable(zefidi_mini WIN32 ${ZEFIDI_MINI_SOURCES})
+    if(BAE_ENABLE_FLUIDLITE)
+      target_include_directories(zefidi_mini PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/neobae/src/fluidlite/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/neobae/src/fluidlite/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/neobae/src/fluidlite/src/watcom
+      )
+    endif()
+    target_link_libraries(zefidi_mini PRIVATE neobae user32 gdi32 comdlg32 shell32 ole32 winmm)
+  else()
+    message(STATUS "Skipping BUILD_ZEFIDI_MINI (Windows only)")
   endif()
 endif()
 
@@ -2899,6 +2946,7 @@ set(NEOBAE_TOOL_TARGETS "")
 foreach(_neobae_tool
     playbae
     zefidi
+    zefidi_mini
     RegisterFileTypesToZefidi
     songtool
     rmfutil

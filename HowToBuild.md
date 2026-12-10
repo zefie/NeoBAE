@@ -127,6 +127,39 @@ docker run --rm -it -v ./:/src zefie/llvm-mingw:latest .zefie/build-llvm-mingw-s
 
 This generates suite + sdk zips per architecture (8 archives) in `out/`.
 
+#### Windows 98 / ME (zefidi mini, playbae)
+
+llvm-mingw links against UCRT, which Windows 98 does not have. Use the GNU
+mingw-w64 cross compiler (msvcrt, win32 thread model), e.g. Debian's
+`gcc-mingw-w64-i686-win32`. The easy way, which builds only zefidi_mini, the core and playbae, strips them,
+checks their imports and zips them into `out/`:
+
+```bash
+.zefie/build_win98_mini.sh [--clean]
+```
+
+Or by hand:
+
+```bash
+cmake -S . -B build-win98 -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc-win32 \
+  -DCMAKE_CXX_COMPILER=i686-w64-mingw32-g++-win32 \
+  -DCMAKE_FIND_ROOT_PATH=/usr/i686-w64-mingw32 \
+  -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+  -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres \
+  -DCMAKE_C_FLAGS="-march=i586 -mtune=i686" \
+  -DBAE_PLATFORM=WinOS -DNEOBAE_STATIC=ON -DNEOBAE_SHARED_LIBNEOBAE=OFF \
+  -DNEOBAE_EXTERNAL_CODECS=OFF -DNEOBAE_WIN9X=ON \
+  -DBUILD_ZEFIDI=OFF -DBUILD_CLITOOLS=OFF -DBUILD_NBEDITOR=OFF
+cmake --build build-win98 -j --target zefidi_mini playbae
+```
+
+`zefidi` itself needs SDL2/SDL3 and does not run on Windows 98; use
+`zefidi_mini` there. You can check the result with
+`i686-w64-mingw32-objdump -p build-win98/bin/zefidi_mini.exe`: every imported
+function should exist on Windows 98.
+
 ## Legacy Makefiles
 
 Some parts of NeoBAE can still be built, in separate parts, using the legacy Makefiles. Run these from `neobae/`.

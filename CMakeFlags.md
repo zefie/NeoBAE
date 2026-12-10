@@ -126,6 +126,8 @@ nbeditor embeds Regular + Italic Liberation Sans automatically when those files 
 |------|---------|-------------|
 | `BUILD_PLAYBAE` | `ON` | Build `playbae` when a non-Dummy/non-Ansi backend is selected. |
 | `BUILD_ZEFIDI` | `ON` | Build `zefidi` when SDL2/SDL3 backend and matching SDL_ttf are available. |
+| `BUILD_ZEFIDI_MINI` | `ON` | Windows only. Build `zefidi_mini`, a compact pure-Win32 (GDI, no SDL) player that fits on 640x480 screens and runs on Windows 98 and later. |
+| `NEOBAE_WIN9X` | `OFF` | Windows 98/ME compatibility. Links `BAE_API_Win9x_Compat.c` into every NeoBAE executable, which replaces post-Win98 imports (`TryEnterCriticalSection`, `GetThreadId`, the W file APIs, `_fstat64`, and others) with runtime lookups that have fallbacks. Requires 32-bit GNU mingw-w64 GCC with msvcrt (not llvm-mingw/UCRT) and `BAE_PLATFORM=WinOS`. |
 | `BUILD_CLITOOLS` | `ON` | Build CLI tools: `songtool`, `rmfutil`, `rmiutil`, `xmfutil`, `sf2-hsb`, `mod2rmf`, `bankrecomp`, `ringtone2mid`, plus codec helpers (`adp2wav`, `adx2wav`, `mthc_decomp`) when enabled. |
 | `BUILD_NBEDITOR` | `ON` | Build NeoBAE Editor (`nbeditor`, Dear ImGui + SDL3). Requires `BAE_ENABLE_RMF_EDITOR`, SDL3 headers/library, and `neobae/src/nbeditor` + `neobae/src/thirdparty/imgui` sources. |
 
