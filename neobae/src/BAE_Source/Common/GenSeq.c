@@ -504,6 +504,10 @@ void PV_ResetControlers(GM_Song *pSong, int16_t channel2Reset, bool completeRese
             }
 
             pSong->channelVolume[count] = MAX_NOTE_VOLUME; // controler 7
+#if USE_NOKIA_S40_MODE
+            if (PV_NokiaS40Active())
+                pSong->channelVolume[count] = 100; // handset reset default (SP_MIDI_Player 0x40b400)
+#endif
             pSong->channelExpression[count] = 0;           // no extra expression
 #if REVERB_USED != REVERB_DISABLED
             pSong->channelChorus[count] = 0; // no chorus
@@ -546,6 +550,316 @@ void PV_ResetControlers(GM_Song *pSong, int16_t channel2Reset, bool completeRese
 #endif
 }
 
+// MIDI voice cap of the emulated device while an engine mode is on (WebTV
+// AudioSetup: 32 voices; Nokia S40: handset polyphony, 16 by default). NeoBAE
+// sizes a song's voice pool to nearly MAX_VOICES, so these modes allocate
+// notes from only this many voices. 0 = no cap.
+int32_t PV_EngineModePolyphony(void)
+{
+    int32_t poly;
+    bool modeOn = FALSE;
+
+    if (!MusicGlobals)
+        return 0;
+#if USE_WEBTV_MODE
+    modeOn |= MusicGlobals->webtvMode;
+#endif
+#if USE_NOKIA_S40_MODE
+    modeOn |= MusicGlobals->nokiaS40Mode;
+#endif
+    poly = MusicGlobals->modePolyphony;
+    if (!modeOn || poly < 1)
+        return 0;
+    if (poly > MusicGlobals->MaxNotes)
+        poly = MusicGlobals->MaxNotes;
+    return poly;
+}
+
+#if USE_NOKIA_S40_MODE
+// Nokia S40 Mode: SP-MIDI handling of the Nokia (DCT4/S40) Beatnik engine,
+// reverse-engineered from Nokia's SP_MIDI_Player.exe ("BAE player -
+// mip-version", a debug build of the handset engine).
+//
+// The engine starts every song in BAE mode. GM2 System On, a Universal
+// Real-Time MIP message (F0 7F xx 0B 01 [ch mip]* F7) or Nokia's GMX form
+// (F0 01 04 [ch mip]* F7) switch it to SP-MIDI mode, which changes bank
+// select, adds exclusive percussion and steals voices by MIP priority. MIP
+// channels whose level exceeds the polyphony, and channels the message leaves
+// out, are muted.
+
+static const uint8_t kNokiaMIPDefaultOrder[MAX_CHANNELS] =
+{
+    9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15
+};
+
+bool PV_NokiaS40Active(void)
+{
+    return (MusicGlobals && MusicGlobals->nokiaS40Mode) ? TRUE : FALSE;
+}
+
+bool PV_NokiaS40SPMIDI(GM_Song *pSong)
+{
+    return (pSong && pSong->nokiaSPMIDI && PV_NokiaS40Active()) ? TRUE : FALSE;
+}
+
+// Back to BAE mode: no MIP, default priority (sub 0x40b500 / 0x422b90 / 0x422bb0).
+void PV_NokiaS40ResetSong(GM_Song *pSong)
+{
+    int32_t i;
+
+    if (!pSong)
+        return;
+    pSong->nokiaSPMIDI = FALSE;
+    pSong->nokiaMIPMuted = 0;
+    for (i = 0; i < MAX_CHANNELS; i++)
+    {
+        pSong->nokiaMIPLevel[i] = 0;
+        pSong->nokiaMIPOrder[i] = kNokiaMIPDefaultOrder[i];
+        pSong->nokiaBankMSB[i] = (i == PERCUSSION_CHANNEL) ? 120 : 121;
+        pSong->nokiaBankLSB[i] = 0;
+    }
+}
+
+bool PV_NokiaS40ChannelMuted(GM_Song *pSong, int16_t channel)
+{
+    if (!pSong || channel < 0 || channel >= MAX_CHANNELS || !PV_NokiaS40Active())
+        return FALSE;
+    return (pSong->nokiaMIPMuted & (uint16_t)(1u << channel)) ? TRUE : FALSE;
+}
+
+// Mute (and release) channels whose MIP level is above the polyphony; mute
+// channels left out of the message (0x40a010 tail).
+static void PV_NokiaS40ApplyMIPMutes(GM_Song *pSong, int32_t listedCount)
+{
+    int32_t i, maxNotes;
+    uint16_t muted = 0;
+
+    maxNotes = PV_EngineModePolyphony();
+    if (maxNotes < 1)
+        maxNotes = MusicGlobals ? MusicGlobals->MaxNotes : MAX_VOICES;
+    for (i = 0; i < MAX_CHANNELS; i++)
+    {
+        int16_t ch = pSong->nokiaMIPOrder[i];
+        if (i >= listedCount || (int32_t)pSong->nokiaMIPLevel[i] > maxNotes)
+            muted |= (uint16_t)(1u << ch);
+    }
+    for (i = 0; i < MAX_CHANNELS; i++)
+    {
+        uint16_t bit = (uint16_t)(1u << i);
+        if ((muted & bit) && !(pSong->nokiaMIPMuted & bit) && pSong->AnalyzeMode == SCAN_NORMAL)
+            GM_EndSongChannelNotes(pSong, (int16_t)i);
+    }
+    pSong->nokiaMIPMuted = muted;
+}
+
+// pairs: [ch mip]* followed by the F7; remaining counts the F7 too, which is
+// how the engine checks the length (odd and >= 3), 0x40a010.
+static void PV_NokiaS40ProcessMIP(GM_Song *pSong, const unsigned char *pairs, int32_t remaining)
+{
+    uint8_t level[MAX_CHANNELS];
+    uint8_t order[MAX_CHANNELS];
+    bool used[MAX_CHANNELS];
+    int32_t count, n, i;
+
+    if ((remaining & 1) != 1 || remaining < 3)
+        return; // "Error 1/2 in MIP-message length"
+    XSetMemory(used, sizeof(used), 0);
+    n = remaining / 2;
+    if (n > MAX_CHANNELS)
+        n = MAX_CHANNELS;
+    for (count = 0; count < n; count++)
+    {
+        uint8_t ch = pairs[count * 2];
+        uint8_t mip = pairs[count * 2 + 1];
+        if (ch > 15 || used[ch])
+            return; // "Error 3/4": bad or repeated channel
+        if (count && mip < level[count - 1])
+            return; // "Error 6": MIP value not >= previous
+        used[ch] = TRUE;
+        order[count] = ch;
+        level[count] = mip;
+    }
+    // unlisted channels follow in channel order, carrying the last level
+    i = count;
+    for (n = 0; n < MAX_CHANNELS; n++)
+    {
+        if (!used[n])
+        {
+            order[i] = (uint8_t)n;
+            level[i] = level[i - 1];
+            i++;
+        }
+    }
+    XBlockMove(order, pSong->nokiaMIPOrder, sizeof(order));
+    XBlockMove(level, pSong->nokiaMIPLevel, sizeof(level));
+    pSong->nokiaSPMIDI = TRUE;
+    PV_NokiaS40ApplyMIPMutes(pSong, count);
+    debug_message("Nokia S40: MIP %d channels, muted 0x%04X\n", (int)count, (unsigned)pSong->nokiaMIPMuted);
+}
+
+// GM1 (F0 7E xx 09 01) / GM2 (F0 7E xx 09 03) System On, 0x409ee0 / 0x409f70:
+// kill notes, reset controllers, drop MIP, unmute, program 0 and default bank
+// mode on every channel. Only GM2 enters SP-MIDI mode.
+static void PV_NokiaS40SystemOn(GM_Song *pSong, bool gm2)
+{
+    int32_t i;
+    bool spmidi = pSong->nokiaSPMIDI;
+
+    GM_KillSongNotes(pSong);
+    PV_ResetControlers(pSong, -1, TRUE);
+    PV_NokiaS40ResetSong(pSong);
+    pSong->nokiaSPMIDI = gm2 ? TRUE : spmidi;
+    for (i = 0; i < MAX_CHANNELS; i++)
+    {
+        pSong->channelProgram[i] = 0;
+        pSong->channelBankMode[i] = USE_GM_DEFAULT;
+    }
+}
+
+// Universal Real-Time Master Volume, F0 7F xx 04 01 ll mm F7 (0x409e50).
+static void PV_NokiaS40MasterVolume(GM_Song *pSong, const unsigned char *data, int32_t remaining)
+{
+    uint32_t v;
+
+    if (remaining != 3)
+        return;
+    v = (uint32_t)(data[1] & 0x7F) * 128u + (uint32_t)(data[0] & 0x7F);
+    GM_SetSongVolume(pSong, (int16_t)((v * v + 0x101FBFu) / 0x203F7Fu));
+}
+
+// message: full F0 ... F7 SysEx, length bytes (0x409ce0).
+void PV_NokiaS40ProcessSysEx(GM_Song *pSong, const unsigned char *message, int32_t length)
+{
+    if (!pSong || !message || length < 3 || message[0] != 0xF0 || !PV_NokiaS40Active())
+        return;
+    if (length >= 5 && (message[1] == 0x7F || message[1] == 0x7E))
+    {
+        int32_t remaining = length - 5; // after F0 id dev sub1 sub2
+        if (message[1] == 0x7F && message[3] == 0x04 && message[4] == 0x01)
+            PV_NokiaS40MasterVolume(pSong, message + 5, remaining);
+        else if (message[1] == 0x7F && message[3] == 0x0B && message[4] == 0x01)
+            PV_NokiaS40ProcessMIP(pSong, message + 5, remaining);
+        else if (message[1] == 0x7E && message[3] == 0x09 && (message[4] == 0x01 || message[4] == 0x03))
+            PV_NokiaS40SystemOn(pSong, message[4] == 0x03);
+    }
+    else if (message[1] == 0x01 && message[2] == 0x04)
+    {
+        // Nokia GMX System On carrying a MIP table
+        PV_NokiaS40ProcessMIP(pSong, message + 3, length - 3);
+    }
+}
+
+// SP-MIDI bank select. CC0 is kept as the GM2 MSB (120 rhythm, 121 melody)
+// and CC32 as the LSB (> 6 reads as 0) without touching the current bank,
+// 0x408f10. Returns TRUE when the controller was consumed.
+bool PV_NokiaS40BankController(GM_Song *pSong, int16_t channel, int16_t controller, uint16_t value)
+{
+    if (!PV_NokiaS40SPMIDI(pSong) || (pSong->songFlags & SONG_FLAG_IS_RMF))
+        return FALSE;
+    if (controller == 0)
+    {
+        pSong->nokiaBankMSB[channel] = (uint8_t)value;
+        return TRUE;
+    }
+    if (controller == 32)
+    {
+        if (value > 6)
+            value = 0;
+        pSong->nokiaBankLSB[channel] = (uint8_t)value;
+        pSong->channelLSB[channel] = (signed char)value;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+// SP-MIDI program change bank resolve, 0x409540: MSB 120 makes the channel a
+// rhythm channel, 121 a melody channel; LSB 5 selects bank 1 and LSB 6 bank 2
+// (the Nokia vibration bank), anything else bank 0.
+void PV_NokiaS40ProgramChangeBank(GM_Song *pSong, int16_t channel)
+{
+    unsigned char mode;
+    uint8_t lsb;
+    int16_t bank;
+
+    if (!PV_NokiaS40SPMIDI(pSong) || (pSong->songFlags & SONG_FLAG_IS_RMF))
+        return;
+    mode = pSong->channelBankMode[channel];
+    if (pSong->nokiaBankMSB[channel] == 120)
+    {
+        if (channel == PERCUSSION_CHANNEL)
+        {
+            if (mode != USE_GM_DEFAULT && mode != USE_GM_PERC_BANK)
+                pSong->channelBankMode[channel] = USE_GM_PERC_BANK;
+        }
+        else if (mode != USE_GM_PERC_BANK)
+        {
+            pSong->channelBankMode[channel] = USE_GM_PERC_BANK;
+        }
+    }
+    else if (pSong->nokiaBankMSB[channel] == 121)
+    {
+        if (channel == PERCUSSION_CHANNEL)
+        {
+            if (mode != USE_NORM_BANK)
+                pSong->channelBankMode[channel] = USE_NORM_BANK;
+        }
+        else if (mode != USE_GM_DEFAULT && mode != USE_NORM_BANK)
+        {
+            pSong->channelBankMode[channel] = USE_NORM_BANK;
+        }
+    }
+    lsb = pSong->nokiaBankLSB[channel];
+    bank = (lsb == 5) ? 1 : (lsb == 6) ? 2 : 0;
+    pSong->channelBank[channel] = (signed char)bank;
+    pSong->channelRawBank[channel] = (unsigned char)bank;
+}
+
+// Exclusive percussion on SP-MIDI rhythm channels in bank 0 (0x408bf0): a hit
+// cuts the other members of its group outright.
+void PV_NokiaS40ExclusivePercussion(GM_Song *pSong, int16_t channel, int16_t note)
+{
+    GM_Mixer *pMixer = MusicGlobals;
+    int16_t cutA = -1, cutB = -1;
+    int32_t count;
+
+    if (!pMixer || !PV_NokiaS40SPMIDI(pSong) || pSong->channelBank[channel] != 0)
+        return;
+    if (!(pSong->channelBankMode[channel] == USE_GM_PERC_BANK ||
+          (channel == PERCUSSION_CHANNEL && pSong->channelBankMode[channel] == USE_GM_DEFAULT)))
+        return;
+    switch (note)
+    {
+        case 29: cutA = 30; break;              // scratch push / pull
+        case 30: cutA = 29; break;
+        case 42: cutA = 44; cutB = 46; break;   // hi-hats
+        case 44: cutA = 42; cutB = 46; break;
+        case 46: cutA = 42; cutB = 44; break;
+        case 71: cutA = 72; break;              // whistles
+        case 72: cutA = 71; break;
+        case 73: cutA = 74; break;              // guiros
+        case 74: cutA = 73; break;
+        case 78: cutA = 79; break;              // cuicas
+        case 79: cutA = 78; break;
+        case 80: cutA = 81; break;              // triangles
+        case 81: cutA = 80; break;
+        case 86: cutA = 87; break;              // surdos
+        case 87: cutA = 86; break;
+        default: return;
+    }
+    for (count = 0; count < pMixer->MaxNotes; count++)
+    {
+        GM_Voice *pVoice = &pMixer->NoteEntry[count];
+        if (pVoice->voiceMode != VOICE_UNUSED && pVoice->pSong == pSong &&
+            pVoice->NoteChannel == channel &&
+            (pVoice->NoteMIDIPitch == cutA || pVoice->NoteMIDIPitch == cutB))
+        {
+            pVoice->voiceMode = VOICE_UNUSED;
+            pVoice->voiceStartTimeStamp = 0;
+        }
+    }
+}
+#endif // USE_NOKIA_S40_MODE
+
 // resets the tempo to the inital default state
 void GM_ResetTempoToDefault(GM_Song *pSong)
 {
@@ -572,6 +886,9 @@ void PV_ConfigureInstruments(GM_Song *theSong)
 
     theSong->omniModeOn = TRUE;
     PV_ResetControlers(theSong, -1, TRUE);
+#if USE_NOKIA_S40_MODE
+    PV_NokiaS40ResetSong(theSong);
+#endif
 
 #if USE_SF2_SUPPORT == TRUE || USE_NATIVE_DLS == TRUE
     // Initialize channel types based on song configuration.
@@ -2193,6 +2510,9 @@ static void PV_RMF_ReclassifyChannelAfterBankSelect(GM_Song *pSong, int16_t MIDI
 // Process midi program change
 static void PV_ProcessProgramChange(GM_Song *pSong, int16_t MIDIChannel, int16_t currentTrack, int16_t program)
 {
+#if USE_NOKIA_S40_MODE
+    PV_NokiaS40ProgramChangeBank(pSong, MIDIChannel);
+#endif
     if (pSong->channelLSB[MIDIChannel] == 6 && (program == 124 || program == 125)) {
         pSong->isNokiaVibrationChannel[MIDIChannel] = TRUE;
         debug_message("ProcessProgramChange Debug: Channel %d is set to Nokia Vibration (LSB=6, Program %d)\n", (MIDIChannel + 1), program);
@@ -2732,6 +3052,11 @@ static void PV_ProcessNoteOn(GM_Song *pSong, int16_t MIDIChannel, int16_t curren
     if (pSong->isNokiaVibrationChannel[MIDIChannel]) {
         return;
     }
+#if USE_NOKIA_S40_MODE
+    if (volume && PV_NokiaS40ChannelMuted(pSong, MIDIChannel)) {
+        return; // SP-MIDI: channel above the polyphony's MIP level
+    }
+#endif
 
     if (PV_IsMuted(pSong, MIDIChannel, currentTrack) == FALSE)
     {
@@ -3244,10 +3569,16 @@ void PV_ProcessController(GM_Song *pSong, int16_t MIDIChannel, int16_t currentTr
     {
         GM_DLS_ProcessController(pSong, MIDIChannel, controller, value);
     }
-#endif    
+#endif
+#if USE_NOKIA_S40_MODE
+    if (PV_NokiaS40BankController(pSong, MIDIChannel, controller, value))
+    {
+        return; // SP-MIDI bank select is resolved at the next program change
+    }
+#endif
     switch (controller)
     {
-            
+
         case B_BANK_LSB: // bank select LSB. This is GS.
             /* Always record CC32. DLS/MXMF banks (CC0=0, CC32=N) need this;
                previously LSB was only stored for MSB 120/121 (Nokia path). */
@@ -5284,6 +5615,9 @@ OPErr PV_ProcessMidiSequencerSlice(void *threadContext, GM_Song *pSong)
                     XBlockMove((XPTR)midi_stream, (XPTR)(syx + 1), value);
 
                     PV_ProcessRolandPartAssignSysEx(pSong, syx, (int32_t)sendLen);
+#if USE_NOKIA_S40_MODE
+                    PV_NokiaS40ProcessSysEx(pSong, syx, (int32_t)sendLen);
+#endif
                     PV_CallMidiEventCallback(threadContext, pSong, syx, sendLen);
 
 #if USE_NATIVE_DLS == TRUE

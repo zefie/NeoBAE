@@ -42,6 +42,7 @@ ifneq ($(WASM),1)
 		FIX_SPAN_DC := 1
 		CLASSIC_CHORUS := 1
 		WEBTV_MODE := 1
+		NOKIA_S40_MODE := 1
 		LZMA_SUPPORT := 1
 		MTHC_SUPPORT := 1
 		ADP_SUPPORT := 1
@@ -72,6 +73,7 @@ ifeq ($(NBEDITOR),1)
 	FIX_SPAN_DC := 1
 	CLASSIC_CHORUS := 1
 	WEBTV_MODE := 1
+	NOKIA_S40_MODE := 1
 	BAE_FLAGS += -DNBEDITOR=1 -DNBEDITOR_MVP=1 -DNBEDITOR_PLAYER_WINDOW=1 -DNBEDITOR_SAMPLE_LIST_WINDOW=1 -DNBEDITOR_INSTRUMENT_LIST_WINDOW=1
 	INC_PATH += -Isrc/thirdparty/imgui -Isrc/thirdparty/imgui/backends
 	# Embed Liberation Sans Regular + Italic (same as CMake / zefidi path).
@@ -131,6 +133,7 @@ ifeq ($(ZMF_SUPPORT),1)
 	FIX_SPAN_DC := 1
 	CLASSIC_CHORUS := 1
 	WEBTV_MODE := 1
+	NOKIA_S40_MODE := 1
 endif	
 
 # Disable SDL2 if using SDL3
@@ -238,6 +241,10 @@ endif
 
 ifeq ($(WEBTV_MODE),1)
 	BAE_FLAGS += -DUSE_WEBTV_MODE=1
+endif
+
+ifeq ($(NOKIA_S40_MODE),1)
+	BAE_FLAGS += -DUSE_NOKIA_S40_MODE=1
 endif
 
 ifeq ($(ZMF_SUPPORT),1)

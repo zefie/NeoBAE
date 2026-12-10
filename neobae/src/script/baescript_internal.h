@@ -197,6 +197,8 @@ typedef enum {
     MIXERPROP_REVERBTYPE,
     MIXERPROP_VOICES,
     MIXERPROP_WEBTV_MODE,
+    MIXERPROP_ENGINE_MODE,
+    MIXERPROP_MODE_POLY,
 } BAEScript_MixerProp;
 
 typedef enum {

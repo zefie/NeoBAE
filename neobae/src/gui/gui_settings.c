@@ -56,14 +56,13 @@ static int g_settings_mx = -10000;
 static int g_settings_my = -10000;
 static bool g_settings_mdown = false;
 static bool g_settings_mclick = false;
+static bool engineModeDropdownOpen = false;
 static int g_settings_wheel_delta = 0;
 
 typedef struct {
     int w, h;
     int lfoOff, terpOff, bitOff, stereoOff;
-#if USE_WEBTV_MODE
-    int webtvOff;
-#endif
+    int modeOff;
 #if SUPPORT_MIDI_HW == TRUE
     int midiOff;
 #endif
@@ -79,11 +78,9 @@ static SettingsDlgMetrics settings_metrics(void)
 #if BAE_CLASSIC_CHORUS != TRUE
     m.lfoOff = 180;
 #endif
-#if USE_WEBTV_MODE
-    /* WebTV Mode sits after chorus; LFO and everything below move down. */
-    m.webtvOff = m.lfoOff;
+    /* Engine mode dropdown sits after chorus; LFO and everything below move down. */
+    m.modeOff = m.lfoOff;
     m.lfoOff += 36;
-#endif
     m.terpOff = m.lfoOff + 32;
     m.bitOff = m.terpOff + 28;
     m.stereoOff = m.bitOff + 24;
@@ -110,6 +107,7 @@ static void settings_close_dropdowns(void)
     g_volumeCurveDropdownOpen = false;
     g_sampleRateDropdownOpen = false;
     g_exportDropdownOpen = false;
+    engineModeDropdownOpen = false;
 #if SUPPORT_MIDI_HW == TRUE
     g_midi_input_device_dd_open = false;
     g_midi_output_device_dd_open = false;
@@ -376,9 +374,39 @@ bool g_panfix_enabled = true;
 #if BAE_CLASSIC_CHORUS
 bool g_classic_chorus_enabled = false;
 #endif
-#if USE_WEBTV_MODE
-bool g_webtv_mode_enabled = false;
-#endif
+int g_engine_mode = BAE_ENGINE_MODE_STANDARD;
+
+int gui_engine_mode(void)
+{
+    if (g_engine_mode < BAE_ENGINE_MODE_STANDARD || g_engine_mode > BAE_ENGINE_MODE_NOKIA_S40 ||
+        !BAE_IsEngineModeAvailable((BAEEngineMode)g_engine_mode))
+        return BAE_ENGINE_MODE_STANDARD;
+    return g_engine_mode;
+}
+
+int gui_effective_sample_rate(void)
+{
+    BAERate rate;
+    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), &rate, NULL, NULL))
+        return (int)rate;
+    return g_sample_rate_hz;
+}
+
+int gui_effective_terp_mode(void)
+{
+    BAETerpMode terp;
+    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), NULL, &terp, NULL))
+        return (int)terp;
+    return g_terp_mode;
+}
+
+int gui_effective_volume_curve(void)
+{
+    int16_t curve;
+    if (BAE_GetEngineModeLocks((BAEEngineMode)gui_engine_mode(), NULL, NULL, &curve))
+        return (int)curve;
+    return g_volume_curve;
+}
 bool g_classic_lfo_enabled = false;
 int g_terp_mode = BAE_LINEAR_INTERPOLATION;
 bool g_output_16bit = true;
@@ -593,13 +621,20 @@ Settings load_settings(void)
             settings.has_classic_chorus = true;
         }
 #endif
-#if USE_WEBTV_MODE
+        else if (strncmp(line, "engine_mode=", 12) == 0)
+        {
+            settings.engine_mode = atoi(line + 12);
+            settings.has_engine_mode = true;
+        }
         else if (strncmp(line, "webtv_mode_enabled=", 19) == 0)
         {
-            settings.webtv_mode_enabled = (atoi(line + 19) != 0);
-            settings.has_webtv_mode = true;
+            /* Older settings files: the WebTV Mode checkbox. */
+            if (!settings.has_engine_mode)
+            {
+                settings.engine_mode = (atoi(line + 19) != 0) ? BAE_ENGINE_MODE_WEBTV : BAE_ENGINE_MODE_STANDARD;
+                settings.has_engine_mode = true;
+            }
         }
-#endif
         else if (strncmp(line, "classic_lfo_enabled=", 20) == 0)
         {
             settings.classic_lfo_enabled = (atoi(line + 20) != 0);
@@ -731,9 +766,7 @@ void save_settings(const char *last_bank_path, int reverb_type, bool loop_enable
 #if BAE_CLASSIC_CHORUS
         fprintf(f, "classic_chorus_enabled=%d\n", g_classic_chorus_enabled ? 1 : 0);
 #endif
-#if USE_WEBTV_MODE
-        fprintf(f, "webtv_mode_enabled=%d\n", g_webtv_mode_enabled ? 1 : 0);
-#endif
+        fprintf(f, "engine_mode=%d\n", g_engine_mode);
         fprintf(f, "classic_lfo_enabled=%d\n", g_classic_lfo_enabled ? 1 : 0);
         if (g_bae.mixer)
         {
@@ -956,12 +989,10 @@ void save_full_settings(const Settings *settings)
             fprintf(f, "classic_chorus_enabled=%d\n", settings->classic_chorus_enabled ? 1 : 0);
         }
 #endif
-#if USE_WEBTV_MODE
-        if (settings->has_webtv_mode)
+        if (settings->has_engine_mode)
         {
-            fprintf(f, "webtv_mode_enabled=%d\n", settings->webtv_mode_enabled ? 1 : 0);
+            fprintf(f, "engine_mode=%d\n", settings->engine_mode);
         }
-#endif
         if (settings->has_classic_lfo)
         {
             fprintf(f, "classic_lfo_enabled=%d\n", settings->classic_lfo_enabled ? 1 : 0);
@@ -1140,12 +1171,10 @@ void apply_settings_to_ui(const Settings *settings, int *transpose, int *tempo, 
         g_classic_chorus_enabled = settings->classic_chorus_enabled;
     }
 #endif
-#if USE_WEBTV_MODE
-    if (settings->has_webtv_mode)
+    if (settings->has_engine_mode)
     {
-        g_webtv_mode_enabled = settings->webtv_mode_enabled;
+        g_engine_mode = settings->engine_mode;
     }
-#endif
     if (settings->has_classic_lfo)
     {
         g_classic_lfo_enabled = settings->classic_lfo_enabled;
@@ -1342,12 +1371,31 @@ static int render_clamped_device_menu(SDL_Renderer *R, Rect trigger, int dlgH,
 #endif
 
 // Settings dialog rendering
+static const char *engine_mode_name(int mode)
+{
+    switch (mode)
+    {
+    case BAE_ENGINE_MODE_WEBTV:
+        return "WebTV";
+    case BAE_ENGINE_MODE_NOKIA_S40:
+        return "Nokia S40";
+    default:
+        return "Standard";
+    }
+}
+
 static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick, bool mdown,
                             int *transpose, int *tempo, int *volume, bool *loopPlay,
                             int *reverbType, bool ch_enable[16], int *progress, int *duration, bool *playing)
 {
     if (!g_show_settings_dialog)
         return;
+
+    /* WebTV / Nokia S40 lock the volume curve, sample rate and interpolation. */
+    int lockedMode = gui_engine_mode();
+    bool modeLocked = (lockedMode != BAE_ENGINE_MODE_STANDARD);
+    char modeLockTip[96];
+    snprintf(modeLockTip, sizeof(modeLockTip), "Locked while %s mode is on", engine_mode_name(lockedMode));
 
     SettingsDlgMetrics met = settings_metrics();
     int dlgW = met.w;
@@ -1407,10 +1455,9 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     int vcCount = 6;
     bool volumeCurveEnabled = !g_midiRecordFormatDropdownOpen && !g_midi_input_device_dd_open && !g_midi_output_device_dd_open;
     bool volumeCurveForced = false;
-#if USE_WEBTV_MODE
-    /* WebTV Mode forces the WebTV curve in the engine; show it and lock the
-       selector. g_volume_curve keeps the user's choice for when it is off. */
-    if (g_webtv_mode_enabled)
+    /* The engine mode forces its curve; show it and lock the selector.
+       g_volume_curve keeps the user's choice for Standard. */
+    if (modeLocked)
     {
         bool othersIdle = volumeCurveEnabled && !g_sampleRateDropdownOpen && !g_exportDropdownOpen;
         volumeCurveForced = true;
@@ -1418,9 +1465,8 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         g_volumeCurveDropdownOpen = false;
         if (othersIdle && point_in(mx, my, vcRect))
         {
-            const char *tooltip_text = "Forced to WebTV Curve while WebTV Mode is on";
             int text_w = 0, text_h = 0;
-            measure_text(tooltip_text, &text_w, &text_h);
+            measure_text(modeLockTip, &text_w, &text_h);
             int tooltip_w = text_w + 8;
             int tooltip_h = text_h + 8;
             if (tooltip_w > 500)
@@ -1431,11 +1477,10 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
                 tooltip_x = dlg.w - tooltip_w - 4;
             if (tooltip_y < 4)
                 tooltip_y = my + 25;
-            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, tooltip_text,
+            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
                            &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
         }
     }
-#endif
     SDL_Color dd_bg = g_button_base;
     SDL_Color dd_txt = g_button_text;
     SDL_Color dd_frame = g_button_border;
@@ -1450,7 +1495,10 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     draw_frame(R, vcRect, dd_frame);
     const char *vcCur = (g_volume_curve >= 0 && g_volume_curve < vcCount) ? volumeCurveNames[g_volume_curve] : "?";
     if (volumeCurveForced)
-        vcCur = volumeCurveNames[2]; /* "WebTV Curve" */
+    {
+        int lc = gui_effective_volume_curve();
+        vcCur = (lc >= 0 && lc < vcCount) ? volumeCurveNames[lc] : "?";
+    }
     draw_text(R, vcRect.x + 6, vcRect.y + 3, vcCur, dd_txt);
     draw_text(R, vcRect.x + vcRect.w - 16, vcRect.y + 3, g_volumeCurveDropdownOpen ? "^" : "v", dd_txt);
     if (volumeCurveEnabled && point_in(mx, my, vcRect) && mclick)
@@ -1495,8 +1543,30 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         g_sample_rate_hz = best;
     }
     char srLabel[32];
-    snprintf(srLabel, sizeof(srLabel), "%d Hz", g_sample_rate_hz);
+    snprintf(srLabel, sizeof(srLabel), "%d Hz", gui_effective_sample_rate());
     bool sampleRateEnabled = !g_volumeCurveDropdownOpen && !g_midiRecordFormatDropdownOpen && !g_midi_input_device_dd_open && !g_midi_output_device_dd_open;
+    if (modeLocked)
+    {
+        if (sampleRateEnabled && !g_exportDropdownOpen && point_in(mx, my, srRect))
+        {
+            int text_w = 0, text_h = 0;
+            measure_text(modeLockTip, &text_w, &text_h);
+            int tooltip_w = text_w + 8;
+            int tooltip_h = text_h + 8;
+            if (tooltip_w > 500)
+                tooltip_w = 500;
+            int tooltip_x = mx + 10;
+            int tooltip_y = my - 30;
+            if (tooltip_x + tooltip_w > dlg.w - 4)
+                tooltip_x = dlg.w - tooltip_w - 4;
+            if (tooltip_y < 4)
+                tooltip_y = my + 25;
+            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
+                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
+        }
+        sampleRateEnabled = false;
+        g_sampleRateDropdownOpen = false;
+    }
     SDL_Color sr_bg = g_button_base;
     if (!sampleRateEnabled)
     {
@@ -1666,7 +1736,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
                     skip_curve = true;
 #endif
                 if (!skip_curve)
-                    BAESong_SetVelocityCurve(g_live_song, g_volume_curve);
+                    BAESong_SetVelocityCurve(g_live_song, gui_effective_volume_curve());
             }
         }
         else
@@ -2011,7 +2081,7 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     // Note: ui_dropdown_two_column handles the button click internally, so we don't handle clicks here
 #endif
     // Right column controls (checkboxes)
-    bool rightColumnCheckboxesEnabled = !(g_volumeCurveDropdownOpen || g_sampleRateDropdownOpen || g_exportDropdownOpen || g_midi_input_device_dd_open || g_midi_output_device_dd_open || g_midiRecordFormatDropdownOpen || terpDropdownOpen);
+    bool rightColumnCheckboxesEnabled = !(g_volumeCurveDropdownOpen || g_sampleRateDropdownOpen || g_exportDropdownOpen || g_midi_input_device_dd_open || g_midi_output_device_dd_open || g_midiRecordFormatDropdownOpen || terpDropdownOpen || engineModeDropdownOpen);
 
     Rect kbRect = {rightX, dlg.y + 36, 18, 18};
     if (!rightColumnCheckboxesEnabled)
@@ -2089,30 +2159,70 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
     }
 #endif
 
-#if USE_WEBTV_MODE
     {
-        /* WebTV velocity curve, LFO shapes, default pans, filter glide.
-           Default pans take effect on the next song start. */
-        Rect webtvModeRect = {rightX, dlg.y + met.webtvOff, 18, 18};
-        if (!rightColumnCheckboxesEnabled)
+        /* Engine (device emulation) mode. Picking one locks the curve, sample
+           rate and interpolation and switches to its reverb (not locked). */
+        static const int kModes[] = {BAE_ENGINE_MODE_STANDARD, BAE_ENGINE_MODE_WEBTV, BAE_ENGINE_MODE_NOKIA_S40};
+        const char *modeNames[3];
+        int modeValues[3];
+        int modeCount = 0;
+        int modeIndex = 0;
+        for (int i = 0; i < 3; i++)
         {
-            bool over = point_in(mx, my, webtvModeRect);
-            draw_custom_checkbox(R, webtvModeRect, g_webtv_mode_enabled, over);
-            draw_text(R, webtvModeRect.x + webtvModeRect.w + 6, webtvModeRect.y + 2, "WebTV Mode", g_text_color);
+            if (!BAE_IsEngineModeAvailable((BAEEngineMode)kModes[i]))
+                continue;
+            if (kModes[i] == lockedMode)
+                modeIndex = modeCount;
+            modeValues[modeCount] = kModes[i];
+            modeNames[modeCount] = engine_mode_name(kModes[i]);
+            modeCount++;
         }
-        else if (ui_toggle(R, webtvModeRect, &g_webtv_mode_enabled, "WebTV Mode", mx, my, mclick))
+        int modeY = dlg.y + met.modeOff;
+        draw_text(R, rightX, modeY + 4, "Engine Mode:", g_text_color);
+        Rect modeRect = {rightX + 100, modeY, 130, 24};
+        bool modeChanged = ui_dropdown_above(R, modeRect, &modeIndex, modeNames, modeCount, &engineModeDropdownOpen, mx, my, mdown,
+                                             mclick && (rightColumnCheckboxesEnabled || engineModeDropdownOpen));
+        if (modeChanged && modeIndex >= 0 && modeIndex < modeCount && modeValues[modeIndex] != lockedMode)
         {
+            BAEReverbType modeReverb;
+            g_engine_mode = modeValues[modeIndex];
+            if (BAE_GetEngineModeDefaultReverb((BAEEngineMode)g_engine_mode, &modeReverb))
+            {
+                *reverbType = (int)modeReverb;
+#if USE_NEO_EFFECTS
+                extern char g_current_custom_reverb_preset[64];
+                g_current_custom_reverb_preset[0] = '\0';
+#endif
+            }
+            BAE_SetDefaultVelocityCurve(gui_effective_volume_curve());
             save_settings(g_current_bank_path[0] ? g_current_bank_path : NULL, *reverbType, *loopPlay);
-            /* Curve, default pans and voice state are fixed at song start: rebuild
-               the mixer and reload/seek the song (re-applies WebTV Mode first). */
-            BAE_SetWebTVMode(g_webtv_mode_enabled ? TRUE : FALSE);
-            (void)recreate_mixer_and_restore(g_sample_rate_hz, *reverbType, *transpose, *tempo, *volume, *loopPlay, ch_enable);
+            /* Rate, interpolation, curve, default pans and voice state are fixed
+               at mixer/song start: rebuild the mixer and reload/seek the song. */
+            bool wasPlayingBefore = g_bae.is_playing;
+            if (recreate_mixer_and_restore(g_sample_rate_hz, *reverbType, *transpose, *tempo, *volume, *loopPlay, ch_enable))
+            {
+                if (wasPlayingBefore && progress > 0)
+                    bae_seek_ms(*progress);
+                else
+                    *playing = false;
+#if SUPPORT_MIDI_HW == TRUE
+                if (g_midi_input_enabled)
+                {
+                    midi_service_stop();
+                    midi_input_shutdown();
+                    if (g_midi_input_device_index >= 0 && g_midi_input_device_index < g_midi_input_device_count)
+                        midi_input_init("NeoBAE", g_midi_device_api[g_midi_input_device_index], g_midi_device_port[g_midi_input_device_index]);
+                    else
+                        midi_input_init("NeoBAE", -1, -1);
+                    midi_service_start();
+                }
+#endif
+            }
         }
-        /* Tooltip only while the right column is live (no dropdown open over it). */
-        Rect webtvModeFullRect = {webtvModeRect.x, webtvModeRect.y, 200, 24};
-        if (rightColumnCheckboxesEnabled && point_in(mx, my, webtvModeFullRect))
+        Rect modeFullRect = {rightX, modeY, 230, 24};
+        if (rightColumnCheckboxesEnabled && !engineModeDropdownOpen && point_in(mx, my, modeFullRect))
         {
-            const char *tooltip_text = "Modifies synth params to be more accurate to WebTV";
+            const char *tooltip_text = "Emulate a device's synth: locks curve, rate and interpolation";
             int text_w = 0, text_h = 0;
             measure_text(tooltip_text, &text_w, &text_h);
             int tooltip_w = text_w + 8;
@@ -2129,7 +2239,6 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
                            &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
         }
     }
-#endif
 
     {
         int lfoY = dlg.y + lfoOff;
@@ -2173,15 +2282,37 @@ static void render_settings_dialog(SDL_Renderer *R, int mx, int my, bool mclick,
         }
 
         static const char *terpNames[] = {"Drop", "2-point", "Linear", "Sinc"};
-        int terpIndex = g_terp_mode;
+        int terpIndex = modeLocked ? gui_effective_terp_mode() : g_terp_mode;
         int terpY = dlg.y + terpOff;
         if (terpIndex < 0 || terpIndex > 3)
             terpIndex = 2;
         draw_text(R, rightX, terpY + 4, "Interpolation:", g_text_color);
         Rect terpRect = {rightX + 100, terpY, 130, 24};
+        if (modeLocked)
+        {
+            terpDropdownOpen = false;
+            if (rightColumnCheckboxesEnabled && point_in(mx, my, terpRect))
+        {
+            int text_w = 0, text_h = 0;
+            measure_text(modeLockTip, &text_w, &text_h);
+            int tooltip_w = text_w + 8;
+            int tooltip_h = text_h + 8;
+            if (tooltip_w > 500)
+                tooltip_w = 500;
+            int tooltip_x = mx + 10;
+            int tooltip_y = my - 30;
+            if (tooltip_x + tooltip_w > dlg.w - 4)
+                tooltip_x = dlg.w - tooltip_w - 4;
+            if (tooltip_y < 4)
+                tooltip_y = my + 25;
+            ui_set_tooltip((Rect){tooltip_x, tooltip_y, tooltip_w, tooltip_h}, modeLockTip,
+                           &g_dls_compat_tooltip_visible, &g_dls_compat_tooltip_rect, g_dls_compat_tooltip_text, sizeof(g_dls_compat_tooltip_text));
+        }
+        }
         // Drawn last so the open list overlays the checkboxes below it
-        bool terpChanged = ui_dropdown_above(R, terpRect, &terpIndex, terpNames, 4, &terpDropdownOpen, mx, my, mdown, mclick && (rightColumnCheckboxesEnabled || terpDropdownOpen));
-        if (terpChanged && terpIndex != g_terp_mode)
+        bool terpChanged = ui_dropdown_above(R, terpRect, &terpIndex, terpNames, 4, &terpDropdownOpen, mx, my, mdown,
+                                             !modeLocked && mclick && (rightColumnCheckboxesEnabled || terpDropdownOpen));
+        if (!modeLocked && terpChanged && terpIndex != g_terp_mode)
         {
             g_terp_mode = terpIndex;
             save_settings(g_current_bank_path[0] ? g_current_bank_path : NULL, *reverbType, *loopPlay);
@@ -2593,9 +2724,7 @@ void settings_init(void)
 #if BAE_CLASSIC_CHORUS == TRUE
     g_classic_chorus_enabled = false;
 #endif
-#if USE_WEBTV_MODE
-    g_webtv_mode_enabled = false;
-#endif
+    g_engine_mode = BAE_ENGINE_MODE_STANDARD;
     g_classic_lfo_enabled = false;
     g_terp_mode = BAE_LINEAR_INTERPOLATION;
     g_output_16bit = true;

@@ -459,8 +459,21 @@ static const char usageMain[] =
 #if BAE_CLASSIC_CHORUS
     "                 --classicchorus {enable pre-DLS classic chorus}\n"
 #endif
+#if USE_WEBTV_MODE || USE_NOKIA_S40_MODE
+    "                 --mode {engine mode: standard"
 #if USE_WEBTV_MODE
-    "                 --webtv {WebTV Mode: WebTV velocity curve, LFO shapes, default pans, filter glide}\n"
+    "|webtv|wtv"
+#endif
+#if USE_NOKIA_S40_MODE
+    "|nokia|s40"
+#endif
+    "; locks rate, interpolation and velocity curve}\n"
+#endif
+#if USE_NOKIA_S40_MODE
+    "                 --poly      {WebTV/Nokia S40 Mode MIDI voice cap 1-64 (default: WebTV 32, Nokia 16)}\n"
+#endif
+#if USE_WEBTV_MODE
+    "                 --webtv {same as --mode webtv}\n"
 #endif
     "                 -x  {additional options}\n";
 
@@ -1971,6 +1984,29 @@ int main(int argc, char *argv[])
     if (PV_ParseCommands(argc, argv, "-k", 0, NULL)) gKaraokeEnabled = 1;
 #endif
 
+    /* ---- Parse --mode (engine / device emulation mode) ---- */
+    BAEEngineMode engineMode = BAE_ENGINE_MODE_STANDARD;
+    for (int i = 1; i < argc; i++) {
+        const char *m = NULL;
+        if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) m = argv[i + 1];
+        else if (strncmp(argv[i], "--mode=", 7) == 0) m = argv[i] + 7;
+        else if (strcmp(argv[i], "--webtv") == 0 || strcmp(argv[i], "--webtv=on") == 0) m = "webtv";
+        if (!m) continue;
+        if (strcasecmp(m, "standard") == 0 || strcasecmp(m, "std") == 0)
+            engineMode = BAE_ENGINE_MODE_STANDARD;
+        else if (strcasecmp(m, "webtv") == 0 || strcasecmp(m, "wtv") == 0)
+            engineMode = BAE_ENGINE_MODE_WEBTV;
+        else if (strcasecmp(m, "nokia") == 0 || strcasecmp(m, "s40") == 0 ||
+                 strcasecmp(m, "nokias40") == 0)
+            engineMode = BAE_ENGINE_MODE_NOKIA_S40;
+        else
+            playbae_printf("Unknown --mode '%s' (standard, webtv|wtv, nokia|s40); using standard.\n", m);
+    }
+    if (!BAE_IsEngineModeAvailable(engineMode)) {
+        playbae_printf("Engine mode not compiled into this build; using standard.\n");
+        engineMode = BAE_ENGINE_MODE_STANDARD;
+    }
+
     /* ---- Mixer parameters ---- */
     BAERate     sampleRate = BAE_RATE_44K; /* 44100 Hz */
     BAETerpMode interpol   = BAE_LINEAR_INTERPOLATION;
@@ -1994,6 +2030,23 @@ int main(int argc, char *argv[])
         maxVoices = atoi(tmpBuf);
         if (maxVoices < BAE_MIN_VOICES) maxVoices = BAE_MIN_VOICES;
         if (maxVoices > BAE_MAX_VOICES) maxVoices = BAE_MAX_VOICES;
+    }
+
+    /* The engine modes need their own rate, interpolation and velocity curve
+       to sound as intended; these override -mr / -2p / -sinc / -vc. */
+    {
+        BAERate lockRate;
+        BAETerpMode lockTerp;
+        int16_t lockCurve;
+        if (BAE_GetEngineModeLocks(engineMode, &lockRate, &lockTerp, &lockCurve)) {
+            sampleRate = lockRate;
+            interpol = lockTerp;
+            gVelocityCurve = lockCurve;
+            BAE_SetDefaultVelocityCurve(lockCurve);
+            playbae_dprintf("%s Mode: %d Hz, linear interpolation, velocity curve %d\n",
+                engineMode == BAE_ENGINE_MODE_WEBTV ? "WebTV" : "Nokia S40",
+                (int)lockRate, (int)lockCurve);
+        }
     }
 
     /* ---- Playback parameters ---- */
@@ -2058,6 +2111,12 @@ int main(int argc, char *argv[])
         if (!volume2Specified)
             gVolume2Pct = 50;
         PV_DualUpdatePanGains();
+    }
+    /* An engine mode starts on its device's reverb; -rv still overrides it. */
+    {
+        BAEReverbType modeReverb;
+        if (BAE_GetEngineModeDefaultReverb(engineMode, &modeReverb))
+            reverbType = modeReverb;
     }
     if (PV_ParseCommands(argc, argv, "-rv", 1, tmpBuf)) {
         int rv = atoi(tmpBuf);
@@ -2133,16 +2192,20 @@ int main(int argc, char *argv[])
         }
     }
 #endif
-#if USE_WEBTV_MODE
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--webtv") == 0 ||
-            strcmp(argv[i], "--webtv=on") == 0) {
-            BAE_SetWebTVMode(TRUE);
-            playbae_dprintf("WebTV Mode enabled\n");
-            break;
+    if (engineMode != BAE_ENGINE_MODE_STANDARD) {
+        BAE_SetEngineMode(engineMode);
+        if (PV_ParseCommands(argc, argv, "--poly", 1, tmpBuf)) {
+            int poly = atoi(tmpBuf);
+            if (poly < 1 || poly > 64) {
+                poly = BAE_GetEngineModeDefaultPolyphony(engineMode);
+                playbae_printf("Invalid --poly (1-64), using %d.\n", poly);
+            }
+            BAE_SetEngineModePolyphony((int16_t)poly);
         }
+        playbae_dprintf("Mode polyphony: %d\n", (int)BAE_GetEngineModePolyphony());
+        playbae_dprintf("%s Mode enabled\n",
+            engineMode == BAE_ENGINE_MODE_WEBTV ? "WebTV" : "Nokia S40");
     }
-#endif
 
     /* ---- Parse -oc ---- */
     char tmpBuf2[1024] = {0};

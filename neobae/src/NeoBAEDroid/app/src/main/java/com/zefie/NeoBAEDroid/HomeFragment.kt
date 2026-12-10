@@ -85,7 +85,7 @@ class HomeFragment : Fragment() {
         val velocityCurve get() = NeoBAEPrefs.velocityCurve
         val fixPanLfoBias get() = NeoBAEPrefs.fixPanLfoBias
         val classicChorus get() = NeoBAEPrefs.classicChorus
-        val webtvMode get() = NeoBAEPrefs.webtvMode
+        val engineMode get() = NeoBAEPrefs.engineMode
         val dlsCompatibilityMode get() = NeoBAEPrefs.dlsCompatibilityMode
         val normalizePlayback get() = NeoBAEPrefs.normalizePlayback
 
@@ -340,7 +340,7 @@ class HomeFragment : Fragment() {
             try {
                 song.seekToMs(0)
                 song.preroll()
-                song.setVelocityCurve(velocityCurve.value)
+                song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurve.value))
             } catch (_: Exception) {
             }
         }
@@ -855,7 +855,7 @@ class HomeFragment : Fragment() {
                     velocityCurve.value = prefs.getInt("velocity_curve", 1) // Default to 2nd option
                     fixPanLfoBias.value = prefs.getBoolean("fix_pan_lfo_bias", true)
                     classicChorus.value = prefs.getBoolean("classic_chorus", false)
-                    webtvMode.value = prefs.getBoolean("webtv_mode", false)
+                    engineMode.value = NeoBAEPrefs.loadEngineMode(prefs)
                     dlsCompatibilityMode.value = prefs.getBoolean("dls_compatibility_mode", true)
                     normalizePlayback.value = prefs.getBoolean("normalize_playback", false)
                     exportCodec.value = prefs.getInt("export_codec", 2) // Default to OGG
@@ -1156,7 +1156,7 @@ class HomeFragment : Fragment() {
                         velocityCurve = velocityCurve.value,
                         fixPanLfoBias = fixPanLfoBias.value,
                         classicChorus = classicChorus.value,
-                        webtvMode = webtvMode.value,
+                        engineMode = engineMode.value,
                         dlsCompatibilityMode = dlsCompatibilityMode.value,
                         normalizePlayback = normalizePlayback.value,
                         exportCodec = exportCodec.value,
@@ -1195,7 +1195,7 @@ class HomeFragment : Fragment() {
                             // Persist the preference and apply it to the active song if present.
                             try {
                                 currentSong?.let { song ->
-                                    song.setVelocityCurve(value)
+                                    song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(value))
                                 }
                             } catch (_: Exception) {}
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
@@ -1213,16 +1213,18 @@ class HomeFragment : Fragment() {
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                             prefs.edit().putBoolean("classic_chorus", enabled).apply()
                         },
-                        onWebTVModeChange = { enabled ->
-                            webtvMode.value = enabled
+                        onEngineModeChange = { mode ->
+                            engineMode.value = mode
                             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
-                            prefs.edit().putBoolean("webtv_mode", enabled).apply()
-                            Mixer.setWebTVMode(enabled)
-                            // Curve, default pans and voice state are fixed at song start:
-                            // reload the current song at its position so the change applies now.
-                            if (currentSong != null) {
-                                reloadCurrentSongForBankSwap()
+                            prefs.edit().putInt(NeoBAEPrefs.KEY_ENGINE_MODE, mode).apply()
+                            // Switch to the device's reverb (the user may change it afterwards).
+                            NeoBAEPrefs.engineModeSettings(mode)?.let { settings ->
+                                val modeReverb = settings[3]
+                                reverbType.value = modeReverb
+                                prefs.edit().putInt("default_reverb", modeReverb).apply()
+                                if (Mixer.getMixer() != null) Mixer.setDefaultReverb(modeReverb)
                             }
+                            applyEngineModeChange()
                         },
                         onDLSCompatibilityModeChange = { enabled ->
                             dlsCompatibilityMode.value = enabled
@@ -1600,14 +1602,14 @@ class HomeFragment : Fragment() {
                                     Mixer.delete()
                                 } catch (_: Exception) {
                                 }
-                                val s = Mixer.create(requireActivity().assets, 44100, 2, 64, 8, 64)
+                                val s = Mixer.create(requireActivity().assets, NeoBAEPrefs.engineRate(), NeoBAEPrefs.engineTerp(), 64, 8, 64)
                                 if (s == 0) {
                                     Mixer.setNativeCacheDir(ctx.cacheDir.absolutePath)
                                     try {
                                         Mixer.setDefaultReverb(reverbType.value)
                                         Mixer.setSpanDCFix(fixPanLfoBias.value)
                                         Mixer.setClassicChorus(classicChorus.value)
-                                        Mixer.setWebTVMode(webtvMode.value)
+                                        Mixer.setEngineMode(engineMode.value)
                                         Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                         // Re-apply Neo Reverb custom parameters after mixer recreation.
                                         val prefs = ctx.getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
@@ -1718,7 +1720,7 @@ class HomeFragment : Fragment() {
                         applyVolume()
                         
                         // Apply velocity curve
-                        song.setVelocityCurve(velocityCurve.value)
+                        song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurve.value))
 
                         // Apply FX before optional normalize so the prerender matches playback.
                         Mixer.setDefaultReverb(reverbType.value)
@@ -2225,11 +2227,55 @@ class HomeFragment : Fragment() {
         return currentSong != null || currentSound != null
     }
     
+    /**
+     * Engine mode changed: the mixer rate, interpolation, curve and reset
+     * defaults are fixed at mixer/song start, so rebuild the mixer at the
+     * mode's rate and reload the current item at its position.
+     */
+    private fun applyEngineModeChange() {
+        if (Mixer.getMixer() == null) return // applied when the mixer is next created
+        val main = activity as? MainActivity
+        val hadItem = currentSong != null || currentSound != null
+        val wasPlaying = viewModel.isPlaying
+        main?.pendingBankReloadResume = wasPlaying
+        main?.pendingBankReloadPositionMs =
+            try {
+                currentSong?.getPositionMs() ?: currentSound?.getPositionMs() ?: viewModel.currentPositionMs
+            } catch (_: Exception) {
+                viewModel.currentPositionMs
+            }
+        try {
+            viewModel.isPlaying = false
+            currentSong?.close()
+            currentSound?.stop(true)
+            setCurrentSong(null)
+            setCurrentSound(null)
+        } catch (_: Exception) {
+        }
+        try {
+            Mixer.delete()
+        } catch (_: Exception) {
+        }
+        if (!ensureMixerExists()) return
+        try {
+            applyVolume()
+        } catch (_: Exception) {
+        }
+        try {
+            Mixer.reengageAudio()
+        } catch (_: Exception) {
+        }
+        if (hadItem) {
+            reloadCurrentSongForBankSwap()
+        }
+    }
+
     private fun ensureMixerExists(): Boolean {
         // Check if mixer exists, recreate if needed
         if (Mixer.getMixer() == null) {
             val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", android.content.Context.MODE_PRIVATE)
-            val status = Mixer.create(requireActivity().assets, 44100, 2, 64, 8, 64)
+            HomeFragment.engineMode.value = NeoBAEPrefs.loadEngineMode(prefs)
+            val status = Mixer.create(requireActivity().assets, NeoBAEPrefs.engineRate(), NeoBAEPrefs.engineTerp(), 64, 8, 64)
             if (status != 0) {
                 Toast.makeText(requireContext(), "Failed to recreate mixer: $status", Toast.LENGTH_SHORT).show()
                 return false
@@ -2283,14 +2329,12 @@ class HomeFragment : Fragment() {
                 val classicChorusPref = prefs.getBoolean("classic_chorus", false)
                 HomeFragment.classicChorus.value = classicChorusPref
                 Mixer.setClassicChorus(classicChorusPref)
-                // Restore WebTV Mode setting
-                val webtvModePref = prefs.getBoolean("webtv_mode", false)
-                HomeFragment.webtvMode.value = webtvModePref
-                Mixer.setWebTVMode(webtvModePref)
+                // Restore engine mode (before any song starts: it sets reset defaults)
+                Mixer.setEngineMode(HomeFragment.engineMode.value)
                 // If we have an active song, apply the curve immediately.
                 try {
                     currentSong?.let { song ->
-                        song.setVelocityCurve(velocityCurvePref)
+                        song.setVelocityCurve(NeoBAEPrefs.effectiveCurve(velocityCurvePref))
                     }
                 } catch (_: Exception) {}
             } catch (_: Exception) {}
@@ -3547,14 +3591,14 @@ class HomeFragment : Fragment() {
                                 Mixer.delete()
                             } catch (_: Exception) {
                             }
-                            val s = Mixer.create(requireActivity().assets, 44100, 2, 64, 8, 64)
+                            val s = Mixer.create(requireActivity().assets, NeoBAEPrefs.engineRate(), NeoBAEPrefs.engineTerp(), 64, 8, 64)
                             if (s == 0) {
                                 Mixer.setNativeCacheDir(requireContext().cacheDir.absolutePath)
                                 try {
                                     Mixer.setDefaultReverb(reverbType.value)
                                     Mixer.setSpanDCFix(fixPanLfoBias.value)
                                     Mixer.setClassicChorus(classicChorus.value)
-                                    Mixer.setWebTVMode(webtvMode.value)
+                                    Mixer.setEngineMode(engineMode.value)
                                     Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                     val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                                     val currentReverb = prefs.getInt("default_reverb", reverbType.value)
@@ -3732,14 +3776,14 @@ class HomeFragment : Fragment() {
                             Mixer.delete()
                         } catch (_: Exception) {
                         }
-                        val s = Mixer.create(requireActivity().assets, 44100, 2, 64, 8, 64)
+                        val s = Mixer.create(requireActivity().assets, NeoBAEPrefs.engineRate(), NeoBAEPrefs.engineTerp(), 64, 8, 64)
                         if (s == 0) {
                             Mixer.setNativeCacheDir(requireContext().cacheDir.absolutePath)
                             try {
                                 Mixer.setDefaultReverb(reverbType.value)
                                 Mixer.setSpanDCFix(fixPanLfoBias.value)
                                 Mixer.setClassicChorus(classicChorus.value)
-                                Mixer.setWebTVMode(webtvMode.value)
+                                Mixer.setEngineMode(engineMode.value)
                                 Mixer.setDLSCompatibilityMode(dlsCompatibilityMode.value)
                                 val prefs = requireContext().getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                                 val currentReverb = prefs.getInt("default_reverb", reverbType.value)

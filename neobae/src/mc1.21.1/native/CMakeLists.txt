@@ -223,6 +223,7 @@ target_compile_definitions(NeoBAE PRIVATE
     BAE_FIX_SPAN_DC=1
     BAE_CLASSIC_CHORUS=1
     USE_WEBTV_MODE=1
+    USE_NOKIA_S40_MODE=1
     NEOBAE_MC=1
 )
 

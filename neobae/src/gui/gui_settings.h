@@ -67,10 +67,8 @@ typedef struct
     bool has_classic_chorus;
     bool classic_chorus_enabled;
 #endif
-#if USE_WEBTV_MODE
-    bool has_webtv_mode;
-    bool webtv_mode_enabled;
-#endif
+    bool has_engine_mode;
+    int engine_mode; /* BAEEngineMode: 0 Standard, 1 WebTV, 2 Nokia S40 */
     bool has_classic_lfo;
     bool classic_lfo_enabled;
     bool has_terp_mode;
@@ -155,9 +153,16 @@ extern bool g_panfix_enabled;
 #if BAE_CLASSIC_CHORUS
 extern bool g_classic_chorus_enabled;
 #endif
-#if USE_WEBTV_MODE
-extern bool g_webtv_mode_enabled;
-#endif
+/* Engine (device emulation) mode, a BAEEngineMode. While WebTV or Nokia S40
+   is selected the sample rate, interpolation and velocity curve are locked to
+   the mode's values; g_sample_rate_hz, g_terp_mode and g_volume_curve keep the
+   user's own choices for Standard. Use the gui_effective_* getters wherever
+   the engine is configured. */
+extern int g_engine_mode;
+int gui_engine_mode(void);
+int gui_effective_sample_rate(void);
+int gui_effective_terp_mode(void);
+int gui_effective_volume_curve(void);
 extern bool g_classic_lfo_enabled;
 extern int g_terp_mode;
 extern bool g_output_16bit;

@@ -275,6 +275,7 @@ set(BAE_ENABLE_BUILTIN_PATCHES_WITH_DLS ON)
 set(BAE_ENABLE_FIX_SPAN_DC ON)
 set(BAE_ENABLE_CLASSIC_CHORUS ON)
 set(BAE_ENABLE_WEBTV_MODE ON)
+set(BAE_ENABLE_NOKIA_S40_MODE ON)
 set(BAE_ENABLE_MTHC_SUPPORT ON)
 set(BAE_ENABLE_ADP_SUPPORT ON)
 set(BAE_ENABLE_EMBED_PATCHES ON)
@@ -453,6 +454,10 @@ endif()
 
 if(BAE_DISABLE_WEBTV_MODE)
   set(BAE_ENABLE_WEBTV_MODE OFF)
+endif()
+
+if(BAE_DISABLE_NOKIA_S40_MODE)
+  set(BAE_ENABLE_NOKIA_S40_MODE OFF)
 endif()
 
 if(BAE_DISABLE_MTHC_SUPPORT)
@@ -1830,7 +1835,14 @@ set(NEOBAE_ZLIB_TARGET "")
 if(BAE_ENABLE_XMF_SUPPORT)
   if(MINGW)
     if(NEOBAE_STATIC)
-      set(NEOBAE_ZLIB_TARGET zs)
+      # llvm-mingw sysroots ship static zlib as libzs.a; GNU mingw-w64
+      # toolchains (e.g. the Win98 GCC build) only have libz.a.
+      find_library(NEOBAE_ZLIB_ZS_LIBRARY NAMES zs)
+      if(NEOBAE_ZLIB_ZS_LIBRARY)
+        set(NEOBAE_ZLIB_TARGET zs)
+      else()
+        set(NEOBAE_ZLIB_TARGET z)
+      endif()
     else()
       set(NEOBAE_ZLIB_TARGET z)
     endif()
@@ -1941,6 +1953,7 @@ function(bae_apply_compile_definitions target)
       BAE_FIX_SPAN_DC=$<IF:$<BOOL:${BAE_ENABLE_FIX_SPAN_DC}>,1,0>
       BAE_CLASSIC_CHORUS=$<IF:$<BOOL:${BAE_ENABLE_CLASSIC_CHORUS}>,1,0>
       USE_WEBTV_MODE=$<IF:$<BOOL:${BAE_ENABLE_WEBTV_MODE}>,1,0>
+      USE_NOKIA_S40_MODE=$<IF:$<BOOL:${BAE_ENABLE_NOKIA_S40_MODE}>,1,0>
       USE_MTHC_SUPPORT=$<IF:$<BOOL:${BAE_ENABLE_MTHC_SUPPORT}>,1,0>
       USE_ADP_SUPPORT=$<IF:$<BOOL:${BAE_ENABLE_ADP_SUPPORT}>,1,0>
       USE_ADX_SUPPORT=$<IF:$<BOOL:${BAE_ENABLE_ADX_SUPPORT}>,1,0>

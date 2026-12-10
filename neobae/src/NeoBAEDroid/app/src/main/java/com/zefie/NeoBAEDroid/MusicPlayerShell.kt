@@ -130,7 +130,7 @@ fun NewMusicPlayerScreen(
     velocityCurve: Int,
     fixPanLfoBias: Boolean,
     classicChorus: Boolean,
-    webtvMode: Boolean,
+    engineMode: Int,
     dlsCompatibilityMode: Boolean,
     normalizePlayback: Boolean,
     exportCodec: Int,
@@ -143,7 +143,7 @@ fun NewMusicPlayerScreen(
     onCurveChange: (Int) -> Unit,
     onFixPanLfoChange: (Boolean) -> Unit,
     onClassicChorusChange: (Boolean) -> Unit,
-    onWebTVModeChange: (Boolean) -> Unit,
+    onEngineModeChange: (Int) -> Unit,
     onDLSCompatibilityModeChange: (Boolean) -> Unit,
     onNormalizePlaybackChange: (Boolean) -> Unit,
     onExportCodecChange: (Int) -> Unit,
@@ -657,7 +657,7 @@ fun NewMusicPlayerScreen(
                     velocityCurve = velocityCurve,
                     fixPanLfoBias = fixPanLfoBias,
                     classicChorus = classicChorus,
-                    webtvMode = webtvMode,
+                    engineMode = engineMode,
                     dlsCompatibilityMode = dlsCompatibilityMode,
                     normalizePlayback = normalizePlayback,
                     exportCodec = exportCodec,
@@ -670,7 +670,7 @@ fun NewMusicPlayerScreen(
                     onCurveChange = onCurveChange,
                     onFixPanLfoChange = onFixPanLfoChange,
                     onClassicChorusChange = onClassicChorusChange,
-                    onWebTVModeChange = onWebTVModeChange,
+                    onEngineModeChange = onEngineModeChange,
                     onDLSCompatibilityModeChange = { enabled ->
                         HomeFragment.dlsCompatibilityMode.value = enabled
                         Mixer.setDLSCompatibilityMode(enabled)

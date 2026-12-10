@@ -331,7 +331,9 @@ class MainActivity : AppCompatActivity() {
 
             // If bank swap recreated the mixer, we must ensure it's present before reload.
             if (Mixer.getMixer() == null) {
-                val status = Mixer.create(assets, 44100, 2, 64, 8, 64)
+                val modePrefs = getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
+                val mode = NeoBAEPrefs.loadEngineMode(modePrefs)
+                val status = Mixer.create(assets, NeoBAEPrefs.engineRate(mode), NeoBAEPrefs.engineTerp(mode), 64, 8, 64)
                 if (status != 0) {
                     android.util.Log.e("MainActivity", "Failed to recreate mixer for reload: $status")
                     runOnUiThread {
@@ -343,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val prefs = getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
                     Mixer.setDLSCompatibilityMode(prefs.getBoolean("dls_compatibility_mode", true))
-                    Mixer.setWebTVMode(prefs.getBoolean("webtv_mode", false))
+                    Mixer.setEngineMode(NeoBAEPrefs.loadEngineMode(prefs))
                 } catch (_: Exception) {
                 }
             }
@@ -375,7 +377,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("NeoBAE_prefs", Context.MODE_PRIVATE)
 
             val reverbType = prefs.getInt("default_reverb", 1)
-            val velocityCurve = prefs.getInt("velocity_curve", 1)
+            val velocityCurve = NeoBAEPrefs.effectiveCurve(prefs.getInt("velocity_curve", 1), NeoBAEPrefs.loadEngineMode(prefs))
             val volumePercent = prefs.getInt("volume_percent", viewModel.volumePercent).coerceIn(0, 100)
             Mixer.setMasterVolumePercent(volumePercent)
             Mixer.setDefaultReverb(reverbType)

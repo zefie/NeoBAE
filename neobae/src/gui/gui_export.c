@@ -1944,7 +1944,7 @@ if (g_midi_input_enabled)
                             {
                                 // start our own PCM WAV writer and start song/live-song to drive audio
                                 int wav_channels = 2;
-                                int wav_sr = g_sample_rate_hz > 0 ? g_sample_rate_hz : 44100;
+                                int wav_sr = gui_effective_sample_rate() > 0 ? gui_effective_sample_rate() : 44100;
                                 bool started = pcm_wav_start(export_file, wav_channels, wav_sr, 16);
                                 if (!started)
                                 {
@@ -1997,7 +1997,7 @@ if (g_midi_input_enabled)
                             {
                                 // start our own PCM FLAC writer and start song/live-song to drive audio
                                 int flac_channels = 2;
-                                int flac_sr = g_sample_rate_hz > 0 ? g_sample_rate_hz : 44100;
+                                int flac_sr = gui_effective_sample_rate() > 0 ? gui_effective_sample_rate() : 44100;
                                 set_status_message("Attempting FLAC recording...");
                                 BAE_PRINTF("GUI: Attempting FLAC recording - channels=%d, sr=%d, file=%s\n", flac_channels, flac_sr, export_file);
                                 bool started = pcm_flac_start(export_file, flac_channels, flac_sr, 16);
@@ -2060,7 +2060,7 @@ if (g_midi_input_enabled)
                                     {
                                         // Use platform MP3 recorder for MIDI-in; do not start BAESong
                                         int mp3_channels = 2;
-                                        int mp3_sr = g_sample_rate_hz > 0 ? g_sample_rate_hz : 44100;
+                                        int mp3_sr = gui_effective_sample_rate() > 0 ? gui_effective_sample_rate() : 44100;
                                         int bitrate = format_info.bitrate;
                                         int rc = BAE_Platform_MP3Recorder_Start(export_file, (uint32_t)mp3_channels, (uint32_t)mp3_sr, 16, (uint32_t)bitrate);
                                         if (rc != 0)
@@ -2112,7 +2112,7 @@ if (g_midi_input_enabled)
 #if USE_VORBIS_ENCODER == TRUE
                                     // Use our own PCM Vorbis writer for real-time recording
                                     int vorbis_channels = 2;
-                                    int vorbis_sr = g_sample_rate_hz > 0 ? g_sample_rate_hz : 44100;
+                                    int vorbis_sr = gui_effective_sample_rate() > 0 ? gui_effective_sample_rate() : 44100;
                                     int bitrate = format_info.bitrate;
                                     bool started = pcm_vorbis_start(export_file, vorbis_channels, vorbis_sr, 16, bitrate);
                                     if (!started)
@@ -2172,7 +2172,7 @@ if (g_midi_input_enabled)
 #if USE_OPUS_ENCODER == TRUE
                                     // Use our own PCM Opus writer for real-time recording
                                     int opus_channels = 2;
-                                    int opus_sr = g_sample_rate_hz > 0 ? g_sample_rate_hz : 44100;
+                                    int opus_sr = gui_effective_sample_rate() > 0 ? gui_effective_sample_rate() : 44100;
                                     int bitrate = format_info.bitrate;
                                     bool started = pcm_opus_start(export_file, opus_channels, opus_sr, 16, bitrate);
                                     if (!started)

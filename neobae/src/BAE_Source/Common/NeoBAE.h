@@ -2085,6 +2085,44 @@ extern "C"
     BAEResult BAE_SetWebTVMode(BAE_BOOL enable);
     BAEResult BAE_GetWebTVMode(BAE_BOOL *outEnable);
 
+    // Nokia S40 Mode (runtime toggle for USE_NOKIA_S40_MODE). Matches the
+    // Nokia S40/DCT4 SP-MIDI Beatnik engine: GM2 System On / MIP SysEx enter
+    // SP-MIDI mode (MIP channel masking against the voice count, MIP-priority
+    // voice stealing, exclusive percussion, GM2 bank select), GM1/GM2 System
+    // On and master volume SysEx, and the pre-2001 BAE voice stealer.
+    // Enabling it turns WebTV Mode off and vice versa. Off by default.
+    BAEResult BAE_SetNokiaS40Mode(BAE_BOOL enable);
+    BAEResult BAE_GetNokiaS40Mode(BAE_BOOL *outEnable);
+    // Engine (device emulation) mode: one of Standard, WebTV, Nokia S40.
+    typedef enum
+    {
+        BAE_ENGINE_MODE_STANDARD = 0,
+        BAE_ENGINE_MODE_WEBTV = 1,
+        BAE_ENGINE_MODE_NOKIA_S40 = 2
+    } BAEEngineMode;
+
+    // Selects the mode (BAE_NOT_SETUP and Standard if it is not compiled in).
+    BAEResult BAE_SetEngineMode(BAEEngineMode mode);
+    BAEEngineMode BAE_GetEngineMode(void);
+    BAE_BOOL BAE_IsEngineModeAvailable(BAEEngineMode mode);
+    // The output rate, interpolation and velocity curve a mode needs to sound
+    // as intended; frontends lock their selectors to these. FALSE for
+    // Standard (nothing locked). Any out pointer may be NULL.
+    BAE_BOOL BAE_GetEngineModeLocks(BAEEngineMode mode, BAERate *outRate,
+                                    BAETerpMode *outTerp, int16_t *outVelocityCurve);
+    // The reverb a frontend switches to when the user picks the mode (WebTV:
+    // Small Reflections, Nokia S40: None). Not a lock: the user may
+    // change it afterwards. FALSE for Standard.
+    BAE_BOOL BAE_GetEngineModeDefaultReverb(BAEEngineMode mode, BAEReverbType *outReverb);
+    // MIDI voice cap of the emulated device while WebTV or Nokia S40 Mode is
+    // on (no effect in Standard). BAE_SetEngineMode resets it to the mode's
+    // default: WebTV 32 (stock firmware), Nokia S40 16 (Nokia's SP-MIDI test
+    // player offers 1..24). Nokia S40 Mode also judges SP-MIDI MIP levels
+    // against it. 0 = no cap.
+    BAEResult BAE_SetEngineModePolyphony(int16_t voices);
+    int16_t BAE_GetEngineModePolyphony(void);
+    int16_t BAE_GetEngineModeDefaultPolyphony(BAEEngineMode mode);
+
     // Classic (BAE 1.x) LFO/envelope slice clock. Default off uses the 2.x
     // mixer-buffer-scaled lfoBufferTime.
     BAEResult BAE_SetClassicLFO(BAE_BOOL enable);

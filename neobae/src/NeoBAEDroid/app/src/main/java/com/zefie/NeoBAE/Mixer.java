@@ -138,6 +138,12 @@ public class Mixer
 	private static native boolean _getClassicChorus();
 	private static native int _setWebTVMode(boolean enable);
 	private static native boolean _getWebTVMode();
+	private static native int _setEngineMode(int mode);
+	private static native int _getEngineMode();
+	private static native boolean _isEngineModeAvailable(int mode);
+	private static native int[] _getEngineModeSettings(int mode);
+	private static native int _setEngineModePolyphony(int voices);
+	private static native int _getEngineModePolyphony();
 	private static native int _setSongNormalizeGain(long reference, int gainPct);
 	private static native int _setDLSCompatibilityMode(boolean enable);
 	private static native boolean _getDLSCompatibilityMode();
@@ -219,6 +225,22 @@ public class Mixer
 	// Default pans apply to songs started after enabling (reload/seek to apply now).
 	public static int setWebTVMode(boolean enable){ return _setWebTVMode(enable); }
 	public static boolean getWebTVMode(){ return _getWebTVMode(); }
+	// Engine (device emulation) mode: ENGINE_MODE_STANDARD, _WEBTV or _NOKIA_S40.
+	// One at a time; falls back to Standard when the mode is not compiled in.
+	public static final int ENGINE_MODE_STANDARD = 0;
+	public static final int ENGINE_MODE_WEBTV = 1;
+	public static final int ENGINE_MODE_NOKIA_S40 = 2;
+	public static int setEngineMode(int mode){ return _setEngineMode(mode); }
+	public static int getEngineMode(){ return _getEngineMode(); }
+	public static boolean isEngineModeAvailable(int mode){ return _isEngineModeAvailable(mode); }
+	// {sampleRateHz, interpolation, velocityCurve, defaultReverb} the mode needs
+	// (the first three are locked, the reverb is only a starting point), or
+	// null for Standard.
+	public static int[] getEngineModeSettings(int mode){ return _getEngineModeSettings(mode); }
+	// MIDI voice cap while WebTV or Nokia S40 Mode is on; setEngineMode resets
+	// it to the mode default (WebTV 32, Nokia S40 16). 0 = no cap.
+	public static int setEngineModePolyphony(int voices){ return _setEngineModePolyphony(voices); }
+	public static int getEngineModePolyphony(){ return _getEngineModePolyphony(); }
 	public static int setSongNormalizeGain(int gainPct){
 		if(mMixer==null) return -1;
 		return _setSongNormalizeGain(mMixer.mReference, gainPct);

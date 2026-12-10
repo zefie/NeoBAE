@@ -606,6 +606,12 @@ static void PV_GetEnvelopeData(InstrumentResource   *theX, GM_Instrument *theI, 
                                 // there's one extra slot in the definition to allow for this PAST the end of the 8 possible entries
                                 pCurve->from_Value[count2] = 127;
                                 pCurve->to_Scalar[count2] = pCurve->to_Scalar[count2-1];
+#if USE_NOKIA_S40_MODE
+                                // Nokia S40 Mode: the handset parser leaves the
+                                // closing segment at 0 (it only sets from_Value).
+                                if (BAE_NOKIA_S40_ON())
+                                    pCurve->to_Scalar[count2] = 0;
+#endif
                                 break;
                             case INST_ADSR_ENVELOPE:
                                 unitSubCount = *pUnit;      // how many unit records?

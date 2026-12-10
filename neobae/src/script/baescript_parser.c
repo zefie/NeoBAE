@@ -44,7 +44,7 @@
  *               | noteOn | noteOff
  *   chProp      = "ch" "[" expr "]" "." PROP
  *   midiProp    = "midi" "." ("timestamp" | "position" | "ticks" | "length" | "exporting" | "volume" | "tempo" | "tempobpm" | "transpose")
- *   mixerProp   = "mixer" "." ("volume" | "classicchorus" | "stereodcpanfix" | "reverbtype" | "webtvmode")
+ *   mixerProp   = "mixer" "." ("volume" | "classicchorus" | "stereodcpanfix" | "reverbtype" | "webtvmode" | "enginemode" | "modepoly")
  *   exporterProp= "exporter" "." "loopcount"
  *   midiStop    = "midi" "." "stop" "(" ")" ";"
  *   midiAllOff  = "midi" "." "allnotesoff" "(" ")" ";"
@@ -232,7 +232,9 @@ static BAEScript_Node *parse_mixer_access(Parser *p)
         else if (strcmp(tok.value.str, "reverbtype") == 0) mp = MIXERPROP_REVERBTYPE;
         else if (strcmp(tok.value.str, "voices") == 0) mp = MIXERPROP_VOICES;
         else if (strcmp(tok.value.str, "webtvmode") == 0) mp = MIXERPROP_WEBTV_MODE;
-        else parser_error(p, "Expected mixer property: volume, classicchorus, stereodcpanfix, reverbtype, voices, or webtvmode");
+        else if (strcmp(tok.value.str, "enginemode") == 0) mp = MIXERPROP_ENGINE_MODE;
+        else if (strcmp(tok.value.str, "modepoly") == 0) mp = MIXERPROP_MODE_POLY;
+        else parser_error(p, "Expected mixer property: volume, classicchorus, stereodcpanfix, reverbtype, voices, webtvmode, enginemode, or modepoly");
     } else {
         parser_error(p, "Expected mixer property name");
     }

@@ -779,6 +779,10 @@ OPErr GM_InitGeneralSound(void *threadContext, Rate theRate, TerpMode theTerp, A
 #if USE_WEBTV_MODE
         pMixer->webtvMode = FALSE;
 #endif
+#if USE_NOKIA_S40_MODE
+        pMixer->nokiaS40Mode = FALSE;
+#endif
+        pMixer->modePolyphony = 0;
         pMixer->syncCount = XMicroseconds();
         pMixer->samplesPlayed = 0;
         pMixer->samplesWritten = 0;
@@ -1011,6 +1015,25 @@ void GM_FinisGeneralSound(void *threadContext, GM_Mixer *mixer)
     }
 }
 
+#if USE_NOKIA_S40_MODE
+// Nokia S40 Mode note-on level: the handset computes
+// ((scaleBack*vel>>8) + expr/5) with its scaleBack of 1024, then channel and
+// song volume. Keep that expression share relative to our own scaleBack.
+uint32_t PV_NokiaS40NoteOnVolume(GM_Song *pSong, int16_t channel, uint32_t velocity, int32_t scaleBack)
+{
+    uint32_t v;
+
+    if (!pSong || channel == SOUND_EFFECT_CHANNEL)
+        return PV_ScaleVolumeFromChannelAndSong(pSong, channel, (velocity * (uint32_t)scaleBack) >> 8);
+    v = ((velocity * 4u + (uint32_t)pSong->channelExpression[channel] / 5u) * (uint32_t)scaleBack) >> 10;
+    v = (v * (uint32_t)pSong->channelVolume[channel]) / MAX_NOTE_VOLUME;
+    v = (v * (uint32_t)pSong->songVolume) / MAX_SONG_VOLUME;
+    if (v > MAX_NOTE_VOLUME * 8)
+        v = MAX_NOTE_VOLUME * 8;
+    return v;
+}
+#endif
+
 uint32_t PV_ScaleVolumeFromChannelAndSong(GM_Song *pSong, int16_t channel, uint32_t volume)
 {
     register uint32_t     newVolume;
@@ -1020,6 +1043,17 @@ uint32_t PV_ScaleVolumeFromChannelAndSong(GM_Song *pSong, int16_t channel, uint3
     {
         if (pSong)
         {
+#if USE_NOKIA_S40_MODE
+            // Nokia S40 Mode: expression adds to the level (SP_MIDI_Player
+            // 0x407b40). The handset adds it in whatever units it is given:
+            // after scaleBack at note-on (see PV_NokiaS40NoteOnVolume), before
+            // it on a live CC7/CC11 update (this path).
+            if (pSong->channelExpression[channel] && BAE_NOKIA_S40_ON())
+            {
+                volume += (uint32_t)pSong->channelExpression[channel] / 5;
+            }
+            else
+#endif
             if (pSong->channelExpression[channel])
             {
                 // for now, let's just scale up the volume level of the channel

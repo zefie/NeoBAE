@@ -819,6 +819,10 @@ struct GM_Mixer
 #if USE_WEBTV_MODE
     bool               webtvMode;                      // if TRUE, match WebTV (LC2) Beatnik: velocity curve, LFO shapes, default pans, filter glide
 #endif
+#if USE_NOKIA_S40_MODE
+    bool               nokiaS40Mode;                   // if TRUE, match the Nokia S40 (SP-MIDI) Beatnik: MIP, voice stealing, exclusive drums
+#endif
+    int16_t            modePolyphony;                  // MIDI voice cap of the emulated device (engine modes), 0 = none
     unsigned char       /*0*/   processExternalMidiQueue;       // counter flag to lock processing of queue. 0 means process
     GM_SampleCacheEntry *sampleCaches[MAX_SAMPLES];     // cache of samples loaded
 
@@ -1420,12 +1424,32 @@ void PV_ResetControlers(GM_Song *pSong, int16_t channel2Reset, bool completeRese
 
 // Resonant filter cutoff glide. WebTV Mode uses LC2's rate: >>3 per 4-sample
 // block (16406 0x804aa854), which is about >>5 when applied every sample.
-#if USE_WEBTV_MODE
-#define BAE_FILTER_GLIDE_BLOCK(n)   ((MusicGlobals && MusicGlobals->webtvMode) ? 3 : (n))
-#define BAE_FILTER_GLIDE_SAMPLE(n)  ((MusicGlobals && MusicGlobals->webtvMode) ? 5 : (n))
+// Nokia S40 Mode glides >>5 per 4-sample block (SP_MIDI_Player 0x414240),
+// about >>7 per sample.
+#if USE_NOKIA_S40_MODE
+#define BAE_NOKIA_S40_ON()          (MusicGlobals && MusicGlobals->nokiaS40Mode)
 #else
-#define BAE_FILTER_GLIDE_BLOCK(n)   (n)
-#define BAE_FILTER_GLIDE_SAMPLE(n)  (n)
+#define BAE_NOKIA_S40_ON()          0
+#endif
+#if USE_WEBTV_MODE
+#define BAE_WEBTV_ON()              (MusicGlobals && MusicGlobals->webtvMode)
+#else
+#define BAE_WEBTV_ON()              0
+#endif
+#define BAE_FILTER_GLIDE_BLOCK(n)   (BAE_WEBTV_ON() ? 3 : (BAE_NOKIA_S40_ON() ? 5 : (n)))
+#define BAE_FILTER_GLIDE_SAMPLE(n)  (BAE_WEBTV_ON() ? 5 : (BAE_NOKIA_S40_ON() ? 7 : (n)))
+
+// Nokia S40 Mode (GenSeq.c / GenSynth.c)
+int32_t PV_EngineModePolyphony(void);
+#if USE_NOKIA_S40_MODE
+bool PV_NokiaS40Active(void);
+bool PV_NokiaS40SPMIDI(GM_Song *pSong);
+void PV_NokiaS40ResetSong(GM_Song *pSong);
+bool PV_NokiaS40ChannelMuted(GM_Song *pSong, int16_t channel);
+void PV_NokiaS40ProcessSysEx(GM_Song *pSong, const unsigned char *message, int32_t length);
+bool PV_NokiaS40BankController(GM_Song *pSong, int16_t channel, int16_t controller, uint16_t value);
+void PV_NokiaS40ProgramChangeBank(GM_Song *pSong, int16_t channel);
+void PV_NokiaS40ExclusivePercussion(GM_Song *pSong, int16_t channel, int16_t note);
 #endif
 
 // channelStereoPosition holding a default pan (low byte = signed log pan).
@@ -1447,6 +1471,9 @@ GM_Instrument * PV_GetInstrument(GM_Mixer *pMixer, GM_Song *pSong,
 OPErr PV_UnloadInstrumentData(GM_Instrument *theI, GM_Mixer *pMixer, bool freeSamples);
 
 uint32_t PV_ScaleVolumeFromChannelAndSong(GM_Song *pSong, int16_t channel, uint32_t volume);
+#if USE_NOKIA_S40_MODE
+uint32_t PV_NokiaS40NoteOnVolume(GM_Song *pSong, int16_t channel, uint32_t velocity, int32_t scaleBack);
+#endif
 #if USE_CALLBACKS
 void PV_DoCallBack(GM_Voice *this_one);
 #endif

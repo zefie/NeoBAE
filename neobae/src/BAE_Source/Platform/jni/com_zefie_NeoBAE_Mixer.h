@@ -88,6 +88,24 @@ JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setWebTVMode
 JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1getWebTVMode
   (JNIEnv *, jclass);
 
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setEngineMode
+  (JNIEnv *, jclass, jint);
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineMode
+  (JNIEnv *, jclass);
+
+JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1isEngineModeAvailable
+  (JNIEnv *, jclass, jint);
+
+JNIEXPORT jintArray JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModeSettings
+  (JNIEnv *, jclass, jint);
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setEngineModePolyphony
+  (JNIEnv *, jclass, jint);
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModePolyphony
+  (JNIEnv *, jclass);
+
 JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1hasEggsDLSBank
   (JNIEnv *, jclass, jlong);
 

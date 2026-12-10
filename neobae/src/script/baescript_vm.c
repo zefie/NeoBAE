@@ -111,7 +111,10 @@ static const char *HELP_TEXT =
     "    mixer.stereodcpanfix   Stereo pan DC fix (0/1, default 1)\n"
     "    mixer.webtvmode        WebTV Mode (0/1, default 0): WebTV velocity curve, LFO shapes,\n"
     "                           filter glide; default pans apply to songs started afterwards\n"
-    "    mixer.reset()          Restore mixer defaults (volume=100, classicchorus=0, stereodcpanfix=1, webtvmode=0)\n"
+    "    mixer.enginemode       Engine mode (0 Standard, 1 WebTV, 2 Nokia S40); rate, interpolation\n"
+    "                           and velocity curve are the host's to match\n"
+    "    mixer.modepoly         WebTV/Nokia S40 Mode MIDI voice cap (1-64; default WebTV 32, Nokia 16)\n"
+    "    mixer.reset()          Restore mixer defaults (volume=100, classicchorus=0, stereodcpanfix=1, enginemode=0)\n"
     "    exporter.loopcount     Export-time BAESong loop count override\n"
     "    midi.stop()            Stop playback and export\n"
     "\n"
@@ -476,6 +479,10 @@ int32_t BAEScript_Eval(BAEScript_Context *ctx, BAEScript_Node *node)
                     return enabled ? 1 : 0;
                 return 0;
             }
+            if (node->data.mixer_prop == MIXERPROP_ENGINE_MODE)
+                return (int32_t)BAE_GetEngineMode();
+            if (node->data.mixer_prop == MIXERPROP_MODE_POLY)
+                return (int32_t)BAE_GetEngineModePolyphony();
             if (node->data.mixer_prop == MIXERPROP_VOICES) {
                 BAEMixer mixer = get_bound_mixer(ctx);
                 BAEAudioInfo info;
@@ -687,6 +694,12 @@ void BAEScript_Exec(BAEScript_Context *ctx, BAEScript_Node *node)
                 case MIXERPROP_WEBTV_MODE:
                     BAE_SetWebTVMode(v ? TRUE : FALSE);
                     break;
+                case MIXERPROP_ENGINE_MODE:
+                    BAE_SetEngineMode((BAEEngineMode)v);
+                    break;
+                case MIXERPROP_MODE_POLY:
+                    BAE_SetEngineModePolyphony((int16_t)(v < 1 ? 1 : (v > 64 ? 64 : v)));
+                    break;
                 case MIXERPROP_REVERBTYPE: {
                     BAEMixer mixer = get_bound_mixer(ctx);
                     if (mixer)
@@ -725,6 +738,7 @@ void BAEScript_Exec(BAEScript_Context *ctx, BAEScript_Node *node)
             BAE_SetClassicChorus(FALSE);
             BAE_SetSpanDCFix(TRUE);
             BAE_SetWebTVMode(FALSE);
+            BAE_SetEngineMode(BAE_ENGINE_MODE_STANDARD);
             break;
         }
 

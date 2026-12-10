@@ -63,6 +63,8 @@
  *   mixer.classicchorus               // 0 or 1 (default 0)
  *   mixer.stereodcpanfix              // 0 or 1 (default 1)
  *   mixer.webtvmode                   // 0 or 1 (default 0), WebTV Mode
+ *   mixer.enginemode                  // 0 Standard, 1 WebTV, 2 Nokia S40 (default 0)
+ *   mixer.modepoly                    // WebTV/Nokia S40 Mode MIDI voice cap, 1-64 (default WebTV 32, Nokia 16)
  *   mixer.reset();                    // restore default mixer values
  *   abs(x), min(a,b), max(a,b), clamp(x,lo,hi)
  *   midi.stop();                      // stop playback and export

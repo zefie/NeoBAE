@@ -193,6 +193,8 @@ Properties:
 - `mixer.classicchorus` (0/1, read/write)
 - `mixer.stereodcpanfix` (0/1, read/write)
 - `mixer.webtvmode` (0/1, read/write; WebTV velocity curve, LFO shapes and filter glide apply at once, default channel pans apply to songs started afterwards; only when built with `USE_WEBTV_MODE`)
+- `mixer.enginemode` (0 Standard, 1 WebTV, 2 Nokia S40, read/write; one mode at a time, falls back to 0 when a mode is not compiled in; the host's sample rate, interpolation and velocity curve are not changed)
+- `mixer.modepoly` (1-64, read/write; MIDI voice cap of the emulated device while WebTV or Nokia S40 Mode is on; setting `mixer.enginemode` resets it to the mode's default, WebTV 32 and Nokia 16)
 
 Command:
 

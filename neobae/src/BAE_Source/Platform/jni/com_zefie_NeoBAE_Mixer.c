@@ -735,6 +735,70 @@ JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1getWebTVMode
 	return (jboolean)(enabled ? JNI_TRUE : JNI_FALSE);
 }
 
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setEngineMode
+	(JNIEnv* env, jclass clazz, jint mode)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)BAE_SetEngineMode((BAEEngineMode)mode);
+}
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineMode
+	(JNIEnv* env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)BAE_GetEngineMode();
+}
+
+JNIEXPORT jboolean JNICALL Java_com_zefie_NeoBAE_Mixer__1isEngineModeAvailable
+	(JNIEnv* env, jclass clazz, jint mode)
+{
+	(void)env;
+	(void)clazz;
+	return (jboolean)(BAE_IsEngineModeAvailable((BAEEngineMode)mode) ? JNI_TRUE : JNI_FALSE);
+}
+
+/* {sampleRateHz, terpMode, velocityCurve, defaultReverb} or null for Standard */
+JNIEXPORT jintArray JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModeSettings
+	(JNIEnv* env, jclass clazz, jint mode)
+{
+	BAERate rate;
+	BAETerpMode terp;
+	int16_t curve;
+	BAEReverbType reverb = BAE_REVERB_TYPE_1;
+	jint vals[4];
+	jintArray out;
+	(void)clazz;
+	if (!BAE_GetEngineModeLocks((BAEEngineMode)mode, &rate, &terp, &curve))
+		return NULL;
+	BAE_GetEngineModeDefaultReverb((BAEEngineMode)mode, &reverb);
+	vals[0] = (jint)rate;
+	vals[1] = (jint)terp;
+	vals[2] = (jint)curve;
+	vals[3] = (jint)reverb;
+	out = (*env)->NewIntArray(env, 4);
+	if (out)
+		(*env)->SetIntArrayRegion(env, out, 0, 4, vals);
+	return out;
+}
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setEngineModePolyphony
+	(JNIEnv* env, jclass clazz, jint voices)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)BAE_SetEngineModePolyphony((int16_t)voices);
+}
+
+JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1getEngineModePolyphony
+	(JNIEnv* env, jclass clazz)
+{
+	(void)env;
+	(void)clazz;
+	return (jint)BAE_GetEngineModePolyphony();
+}
+
 JNIEXPORT jint JNICALL Java_com_zefie_NeoBAE_Mixer__1setDLSCompatibilityMode
 	(JNIEnv* env, jclass clazz, jboolean enable)
 {

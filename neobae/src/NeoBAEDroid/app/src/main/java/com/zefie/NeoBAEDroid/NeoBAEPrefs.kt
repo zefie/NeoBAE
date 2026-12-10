@@ -24,8 +24,32 @@ object NeoBAEPrefs {
     val fixPanLfoBias = mutableStateOf(true)
     // Classic chorus ordering (off by default)
     val classicChorus = mutableStateOf(false)
-    // WebTV Mode: WebTV velocity curve, LFO shapes, default pans, filter glide (off by default)
-    val webtvMode = mutableStateOf(false)
+    // Engine (device emulation) mode: Mixer.ENGINE_MODE_STANDARD, _WEBTV or _NOKIA_S40.
+    // WebTV / Nokia S40 lock the mixer rate, interpolation and velocity curve.
+    val engineMode = mutableStateOf(0)
+
+    const val KEY_ENGINE_MODE = "engine_mode"
+    val ENGINE_MODE_NAMES = listOf("Standard", "WebTV", "Nokia S40")
+
+    /** Saved engine mode; migrates the old "webtv_mode" checkbox. */
+    fun loadEngineMode(prefs: android.content.SharedPreferences): Int {
+        val mode = if (prefs.contains(KEY_ENGINE_MODE)) prefs.getInt(KEY_ENGINE_MODE, 0)
+            else if (prefs.getBoolean("webtv_mode", false)) com.zefie.NeoBAE.Mixer.ENGINE_MODE_WEBTV
+            else com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD
+        return if (runCatching { com.zefie.NeoBAE.Mixer.isEngineModeAvailable(mode) }.getOrDefault(false)) mode
+            else com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD
+    }
+
+    /** {rateHz, interpolation, velocityCurve, defaultReverb} for a locked mode, or null for Standard. */
+    fun engineModeSettings(mode: Int = engineMode.value): IntArray? =
+        if (mode == com.zefie.NeoBAE.Mixer.ENGINE_MODE_STANDARD) null
+        else runCatching { com.zefie.NeoBAE.Mixer.getEngineModeSettings(mode) }.getOrNull()
+
+    fun engineRate(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(0) ?: 44100
+    fun engineTerp(mode: Int = engineMode.value): Int = engineModeSettings(mode)?.get(1) ?: 2
+    /** The mode's locked velocity curve, or null when the user's choice applies. */
+    fun engineCurve(mode: Int = engineMode.value): Int? = engineModeSettings(mode)?.get(2)
+    fun effectiveCurve(userCurve: Int, mode: Int = engineMode.value): Int = engineCurve(mode) ?: userCurve
     // Native DLS compatibility mode (disables MobileBAE quirks, off by default)
     val dlsCompatibilityMode = mutableStateOf(true) /* default on for new installs */
     // Optional whole-song peak normalize via MIDI+patch estimate (off by default)

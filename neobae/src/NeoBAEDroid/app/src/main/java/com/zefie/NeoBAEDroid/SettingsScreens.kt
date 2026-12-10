@@ -79,7 +79,7 @@ fun SettingsScreenContent(
     velocityCurve: Int,
     fixPanLfoBias: Boolean,
     classicChorus: Boolean,
-    webtvMode: Boolean,
+    engineMode: Int,
     dlsCompatibilityMode: Boolean,
     normalizePlayback: Boolean,
     exportCodec: Int,
@@ -92,7 +92,7 @@ fun SettingsScreenContent(
     onCurveChange: (Int) -> Unit,
     onFixPanLfoChange: (Boolean) -> Unit,
     onClassicChorusChange: (Boolean) -> Unit,
-    onWebTVModeChange: (Boolean) -> Unit,
+    onEngineModeChange: (Int) -> Unit,
     onDLSCompatibilityModeChange: (Boolean) -> Unit,
     onNormalizePlaybackChange: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
@@ -424,6 +424,10 @@ fun SettingsScreenContent(
     }
     
     val curveOptions = listOf("NeoBAE S Curve", "Peaky S Curve", "WebTV Curve", "2x Exponential", "2x Linear", "No Curve")
+    // WebTV / Nokia S40 force their curve; the saved choice returns in Standard.
+    val lockedCurve = NeoBAEPrefs.engineCurve(engineMode)
+    val engineModeLocked = lockedCurve != null
+    var engineModeExpanded by remember { mutableStateOf(false) }
     val exportCodecOptions = listOf("WAV", "OGG", "FLAC")
     val searchLimitOptions = listOf(
         250 to "250",
@@ -941,18 +945,18 @@ fun SettingsScreenContent(
                 Box {
                     OutlinedButton(
                         onClick = { curveExpanded = true },
-                        enabled = !webtvMode,
+                        enabled = !engineModeLocked,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            // WebTV Mode forces the WebTV curve; the saved choice returns when it is off.
-                            text = if (webtvMode) curveOptions[2] else (curveOptions.getOrNull(velocityCurve) ?: "Default"),
+                            // Engine modes force their curve; the saved choice returns in Standard.
+                            text = curveOptions.getOrNull(lockedCurve ?: velocityCurve) ?: "Default",
                             modifier = Modifier.weight(1f)
                         )
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
                     DropdownMenu(
-                        expanded = curveExpanded && !webtvMode,
+                        expanded = curveExpanded && !engineModeLocked,
                         onDismissRequest = { curveExpanded = false }
                     ) {
                         curveOptions.forEachIndexed { index, option ->
@@ -1528,18 +1532,18 @@ fun SettingsScreenContent(
                     Box {
                         OutlinedButton(
                             onClick = { curveExpanded = true },
-                            enabled = !webtvMode,
+                            enabled = !engineModeLocked,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                // WebTV Mode forces the WebTV curve; the saved choice returns when it is off.
-                                text = if (webtvMode) curveOptions[2] else (curveOptions.getOrNull(velocityCurve) ?: "Default"),
+                                // Engine modes force their curve; the saved choice returns in Standard.
+                                text = curveOptions.getOrNull(lockedCurve ?: velocityCurve) ?: "Default",
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                         }
                         DropdownMenu(
-                            expanded = curveExpanded && !webtvMode,
+                            expanded = curveExpanded && !engineModeLocked,
                             onDismissRequest = { curveExpanded = false }
                         ) {
                             curveOptions.forEachIndexed { index, option ->
@@ -1921,7 +1925,7 @@ fun SettingsScreenContent(
         
         Spacer(modifier = Modifier.height(16.dp))
 
-        // WebTV Mode Section (same for both orientations)
+        // Engine Mode Section (same for both orientations)
         Card(
             modifier = Modifier.fillMaxWidth(),
             elevation = 4.dp,
@@ -1929,10 +1933,8 @@ fun SettingsScreenContent(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onWebTVModeChange(!webtvMode) },
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     Icon(
                         Icons.Filled.Tune,
@@ -1942,19 +1944,41 @@ fun SettingsScreenContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "WebTV Mode",
+                        text = "Engine Mode",
                         style = MaterialTheme.typography.h6,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colors.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Checkbox(
-                        checked = webtvMode,
-                        onCheckedChange = { onWebTVModeChange(it) }
+                        color = MaterialTheme.colors.primary
                     )
                 }
+                Box {
+                    OutlinedButton(
+                        onClick = { engineModeExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = NeoBAEPrefs.ENGINE_MODE_NAMES.getOrNull(engineMode) ?: "Standard",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(
+                        expanded = engineModeExpanded,
+                        onDismissRequest = { engineModeExpanded = false }
+                    ) {
+                        NeoBAEPrefs.ENGINE_MODE_NAMES.forEachIndexed { index, option ->
+                            if (runCatching { com.zefie.NeoBAE.Mixer.isEngineModeAvailable(index) }.getOrDefault(index == 0)) {
+                                DropdownMenuItem(onClick = {
+                                    engineModeExpanded = false
+                                    if (index != engineMode) onEngineModeChange(index)
+                                }) {
+                                    Text(option)
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
-                    text = "Modifies synth params to be more accurate to WebTV",
+                    text = "Emulates a device's synth (WebTV or Nokia S40). Locks the sample rate, interpolation and velocity curve, and picks the device's reverb.",
                     style = MaterialTheme.typography.caption,
                     color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(top = 4.dp)

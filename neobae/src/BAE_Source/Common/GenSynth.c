@@ -498,6 +498,36 @@ static const XFIXED expDecayLookup[] =
         65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504, 65504  // 15 seconds
 };
 
+#if USE_NOKIA_S40_MODE
+// Nokia S40 Mode sustain decay (SP_MIDI_Player PV_ADSRModule 0x4129e0). The
+// handset multiplies by its factor once per 10 ms slice and picks the small-
+// level entry with a fixed 10000 us slice time; levels -20..-50 read past the
+// log table and land on entry 0. Apply the same decay per real second over
+// our own slice length.
+static XFIXED PV_NokiaS40SustainDecayScale(int32_t ADSRLevel)
+{
+    int32_t idx;
+    XFIXED f;
+    uint32_t bt;
+
+    if (ADSRLevel < -50)
+        idx = -ADSRLevel / 50000L;
+    else if (-ADSRLevel < (int32_t)(sizeof(logLookupTable) / sizeof(logLookupTable[0])))
+        idx = (int32_t)((((logLookupTable[-ADSRLevel] / 100) * (int64_t)FIXED_BUFFER_SLICE_TIME) / 100) / 50000L);
+    else
+        idx = 0;
+    if (idx < 0)
+        idx = 0;
+    else if (idx >= (int32_t)(sizeof(expDecayLookup) / sizeof(expDecayLookup[0])))
+        idx = (int32_t)(sizeof(expDecayLookup) / sizeof(expDecayLookup[0])) - 1;
+    f = expDecayLookup[idx];
+    bt = MusicGlobals->bufferTime;
+    if (bt == 10000u)
+        return f;
+    return (XFIXED)(pow((double)f / 65536.0, (double)bt / 10000.0) * 65536.0 + 0.5);
+}
+#endif
+
 #if USE_CREATION_API == TRUE
 // return time in microseconds for the decay during sustain system. Values passed in are the stored values
 // for ADSRLevel.
@@ -744,6 +774,13 @@ static uint32_t PV_AdjustTimeFromRate(uint32_t time)
 // This value returns is the clock the evelope's and LFO run on. In microseconds.
 static uint32_t PV_GetLFOAdjustedTimeInMicroseconds(void)
 {
+#if USE_NOKIA_S40_MODE
+    // Nokia S40 Mode: the handset runs 10 ms slices and advances envelopes and
+    // LFOs a fixed 9548 us per slice (SP_MIDI_Player 0x412a5e), i.e. at
+    // 0.9548x real time. Keep that rate over our own slice length.
+    if (MusicGlobals && MusicGlobals->nokiaS40Mode)
+        return (uint32_t)(((uint64_t)MusicGlobals->bufferTime * 9548u) / 10000u);
+#endif
     if (MusicGlobals && MusicGlobals->classicLFO)
     {
         uint32_t time = (FIXED_BUFFER_SLICE_TIME * MAX_CHUNK_SIZE / FIXED_MAX_CHUNK_SIZE) - 610;
@@ -1377,6 +1414,7 @@ static void PV_ADSRModule(GM_ADSR *a, bool sustaining)
     int32_t currentTime = a->currentTime;
     int32_t index = a->currentPosition;
     int32_t scalar, i;
+    int32_t flag;
 
     // Find the release or LAST marker when the note is being turned off.
 
@@ -1403,7 +1441,15 @@ static void PV_ADSRModule(GM_ADSR *a, bool sustaining)
         a->mode = ADSR_RELEASE;
     }
 
-    switch (a->ADSRFlags[index])
+    flag = a->ADSRFlags[index];
+#if USE_NOKIA_S40_MODE
+    // Nokia S40 Mode: GOTO/GOST are not implemented on the handset; they fall
+    // into the ramp branch (toward ADSRLevel, which holds a stage number).
+    if (MusicGlobals && MusicGlobals->nokiaS40Mode &&
+        (flag == ADSR_GOTO || flag == ADSR_GOTO_CONDITIONAL))
+        flag = ADSR_LINEAR_RAMP;
+#endif
+    switch (flag)
     {
     case ADSR_GOTO:
     case ADSR_GOTO_CONDITIONAL:
@@ -1431,6 +1477,11 @@ static void PV_ADSRModule(GM_ADSR *a, bool sustaining)
                 XFIXED levelScale;
 
                 ADSRLevel = a->ADSRLevel[index];
+#if USE_NOKIA_S40_MODE
+                if (MusicGlobals && MusicGlobals->nokiaS40Mode)
+                    levelScale = PV_NokiaS40SustainDecayScale(ADSRLevel);
+                else
+#endif
                 if (ADSRLevel < -50)
                 {
                     // level is greater than 50
@@ -1566,6 +1617,11 @@ static INLINE int32_t PV_GetWaveShape(int32_t where, int32_t what_kind)
             return -PV_WebTVSine1024((uint32_t)((where >> 6) + 0x100));
         }
     }
+#endif
+#if USE_NOKIA_S40_MODE
+    // Nokia S40 Mode: SQU2 is unipolar 0/+1 as well (SP_MIDI_Player 0x411f80).
+    if (what_kind == SQUARE_WAVE2 && MusicGlobals && MusicGlobals->nokiaS40Mode)
+        return (where > 32768) ? 65536 : 0;
 #endif
     switch (what_kind)
     {
@@ -4321,6 +4377,150 @@ void PV_ProcessSampleFrame(void *threadContext, void *destinationSamples)
 // slots in their decay cycle first (to reduce the voice load on the CPU.) If count's within
 // normal limits, then use EMPTY slots first to improve sound quality of the other notes by allowing
 // them to decay more completely before being killed.
+#if USE_NOKIA_S40_MODE
+// Nokia S40 Mode voice stealing, from SP_MIDI_Player.exe. Called only once
+// every voice is in use.
+
+// SP-MIDI (0x422c00 / 0x422dc0): count voices per channel (plus the new
+// note), walk channels in MIP priority order and mark how far each one runs
+// over its MIP level. Steal from the lowest-priority channel that is over:
+// its oldest releasing voice, else its oldest voice. NULL drops the note.
+static GM_Voice *PV_NokiaS40StealSPMIDI(GM_Mixer *pMixer, int32_t limit, GM_Song *pSong, int16_t the_channel)
+{
+    int16_t perChannel[MAX_CHANNELS];
+    int16_t excess[MAX_CHANNELS];
+    int32_t count, total = 0, excessTotal = 0, i;
+    int16_t stealChannel;
+    GM_Voice *pVoice, *best = NULL;
+    uint32_t bestTime;
+
+    XSetMemory(perChannel, sizeof(perChannel), 0);
+    for (count = 0; count < limit; count++)
+    {
+        int16_t ch = pMixer->NoteEntry[count].NoteChannel;
+        if (ch >= 0 && ch < MAX_CHANNELS)
+            perChannel[ch]++;
+    }
+    if (the_channel >= 0 && the_channel < MAX_CHANNELS)
+        perChannel[the_channel]++;
+    for (i = 0; i < MAX_CHANNELS; i++)
+    {
+        int16_t ch = pSong->nokiaMIPOrder[i];
+        int32_t over;
+        total += perChannel[ch];
+        over = total - excessTotal - (int32_t)pSong->nokiaMIPLevel[i];
+        if (over < 0)
+            over = 0;
+        excess[ch] = (int16_t)over;
+        excessTotal += over;
+    }
+    if (total <= limit)
+        return NULL;
+    for (i = MAX_CHANNELS - 1; i > 0; i--)
+    {
+        if (excess[pSong->nokiaMIPOrder[i]])
+            break;
+    }
+    stealChannel = pSong->nokiaMIPOrder[i];
+
+    bestTime = 0x7FFFFFFF;
+    for (count = 0; count < limit; count++)
+    {
+        pVoice = &pMixer->NoteEntry[count];
+        if (pVoice->voiceMode == VOICE_RELEASING && pVoice->NoteChannel == stealChannel &&
+            pVoice->voiceStartTimeStamp < bestTime)
+        {
+            bestTime = pVoice->voiceStartTimeStamp;
+            best = pVoice;
+        }
+    }
+    if (best)
+        return best;
+    bestTime = 0x7FFFFFFF;
+    for (count = 0; count < limit; count++)
+    {
+        pVoice = &pMixer->NoteEntry[count];
+        if (pVoice->NoteChannel == stealChannel && pVoice->voiceStartTimeStamp < bestTime)
+        {
+            bestTime = pVoice->voiceStartTimeStamp;
+            best = pVoice;
+        }
+    }
+    return best;
+}
+
+// BAE mode (0x413730): the BAE stealer as it was before the 6/2001 fixes
+// noted in this file's history. Its "second heuristic loop" never advanced,
+// so only the last voice is tested there; low-volume steals need the new
+// note to be 8x louder; there is no "kill the oldest" fallback, so a note can
+// be dropped.
+static GM_Voice *PV_NokiaS40StealLegacy(GM_Mixer *pMixer, int32_t limit, GM_Song *pSong, int32_t volume32,
+                                        int16_t the_instrument, int16_t the_channel)
+{
+    GM_Voice *the_entry = NULL, *pVoice;
+    XFIXED bestLevel = XFIXED_1;
+    uint32_t timeStamp;
+    int32_t count, level;
+
+    pVoice = &pMixer->NoteEntry[limit - 1];
+    if (pVoice->pSong && pVoice->pSong->songPriority < pSong->songPriority)
+        return pVoice;
+    if (pVoice->voiceMode == VOICE_RELEASING)
+        return pVoice;
+    if (pVoice->voiceMode == VOICE_SUSTAINING && pVoice->NoteProgram == the_instrument &&
+        pVoice->NoteChannel == the_channel &&
+        pVoice->volumeADSRRecord.sustainingDecayLevel < bestLevel)
+    {
+        bestLevel = pVoice->volumeADSRRecord.sustainingDecayLevel;
+        if (bestLevel <= 0x2000)
+            return pVoice;
+    }
+
+    // oldest note held by the sustain pedal
+    timeStamp = 0x7fffffff;
+    for (count = 0; count < limit; count++)
+    {
+        pVoice = &pMixer->NoteEntry[count];
+        if (pVoice->sustainMode != SUS_NORMAL && pVoice->voiceStartTimeStamp < timeStamp)
+        {
+            timeStamp = pVoice->voiceStartTimeStamp;
+            the_entry = pVoice;
+        }
+    }
+    if (the_entry)
+        return the_entry;
+
+    // quietest note, if the new one is more than 8x louder
+    for (count = 0; count < limit; count++)
+    {
+        pVoice = &pMixer->NoteEntry[count];
+        if (pVoice->NoteVolume < (int32_t)bestLevel)
+        {
+            bestLevel = pVoice->NoteVolume;
+            the_entry = pVoice;
+        }
+    }
+    if (((int32_t)bestLevel * 8) < volume32)
+        return the_entry;
+
+    // else a note whose enveloped level has nearly died away
+    the_entry = NULL;
+    level = 0x2000;
+    for (count = 0; count < limit; count++)
+    {
+        int32_t v;
+        pVoice = &pMixer->NoteEntry[count];
+        v = (pVoice->NoteVolume * pVoice->NoteVolumeEnvelopeBeforeLFO) >> VOLUME_PRECISION_SCALAR;
+        if (v < level)
+        {
+            level = v;
+            the_entry = pVoice;
+        }
+    }
+    return the_entry;
+}
+#endif // USE_NOKIA_S40_MODE
+
 static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
                                   GM_Song *pSong,
                                   int32_t calculatedNewVolume,
@@ -4334,6 +4534,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
     int16_t priority;
     int32_t volume32;
     uint32_t timeStamp;
+    int32_t voiceLimit;
 
     // get synth priority to determine note stealing
     priority = pSong->songPriority;
@@ -4347,7 +4548,25 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
     // or notes naturally fading out (preferable)
     // or notes that are a lower level or priority
     bestLevel = XFIXED_1;
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    // Engine modes emulate the device's voice count: notes use only the first
+    // voiceLimit voices, and stealing happens within them.
+    voiceLimit = PV_EngineModePolyphony();
+    if (voiceLimit < 1)
+        voiceLimit = pMixer->MaxNotes;
+#if USE_NOKIA_S40_MODE
+    if (PV_NokiaS40Active())
+    {
+        for (count = 0; count < voiceLimit; count++)
+        {
+            if (pMixer->NoteEntry[count].voiceMode == VOICE_UNUSED)
+                return &pMixer->NoteEntry[count];
+        }
+        if (pSong->nokiaSPMIDI)
+            return PV_NokiaS40StealSPMIDI(pMixer, voiceLimit, pSong, the_channel);
+        return PV_NokiaS40StealLegacy(pMixer, voiceLimit, pSong, volume32, the_instrument, the_channel);
+    }
+#endif
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         // completely free?
@@ -4361,7 +4580,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
     // now we know we have no free notes, so begin heuristics
     // to determine which active note to kill
 
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         // lower level of priority than this synth?
@@ -4406,7 +4625,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
 
 #if 0
 // Now kill notes that are in sustain pedal mode, are in same channel or instrument
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if (pVoice->sustainMode != SUS_NORMAL)
@@ -4427,7 +4646,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
 #if 1
     // Now kill the oldest note that is in sustain pedal mode
     timeStamp = 0x7fffffff;
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if (pVoice->sustainMode != SUS_NORMAL)
@@ -4447,7 +4666,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
 
 #if 1
     // Now kill notes that are much lower in volume than the current note (less than 25% of the volume)
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if (pVoice->NoteVolume < (int32_t)bestLevel)
@@ -4464,7 +4683,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
     the_entry = NULL;   // reset to try again
     bestLevel = 0x2000; // reset
 
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if ((int32_t)bestLevel > ((pMixer->NoteEntry[count].NoteVolume *
@@ -4486,7 +4705,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
 
     the_entry = NULL; // reset to try again
     timeStamp = 0x7fffffff;
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if (pVoice->voiceStartTimeStamp < timeStamp)
@@ -4501,7 +4720,7 @@ static GM_Voice *PV_FindFreeVoice(GM_Mixer *pMixer,
 // don't want to do this all the time. only certain instruments need this feature. We might
 // want to be able to flag this and let the instrument designer design this.
 // drums rolls don't sound right.
-    for (count = 0; count < pMixer->MaxNotes; count++)
+    for (count = 0; count < voiceLimit; count++)
     {
         pVoice = &pMixer->NoteEntry[count];
         if (pVoice->voiceMode != VOICE_UNUSED)
@@ -4564,6 +4783,10 @@ void PV_StartMIDINote(GM_Song *pSong, int16_t the_instrument,
         // is 0, then don't bother starting a note.
         return;
     }
+
+#if USE_NOKIA_S40_MODE
+    PV_NokiaS40ExclusivePercussion(pSong, the_channel, notePitch);
+#endif
 
     // scale with default velocity curve if not an DLS or SF2 instrument
     if (pSong->channelType[the_channel] != CHANNEL_TYPE_DLS && pSong->channelType[the_channel] != CHANNEL_TYPE_SF2) {
@@ -4731,6 +4954,11 @@ void PV_StartMIDINote(GM_Song *pSong, int16_t the_instrument,
 
     // get the inital note volume based upon song and channel volume
     // These are used in the note stealing algorythmn
+#if USE_NOKIA_S40_MODE
+    if (pMixer->nokiaS40Mode)
+        volume32 = PV_NokiaS40NoteOnVolume(pSong, the_channel, (uint32_t)Volume, pMixer->scaleBackAmount);
+    else
+#endif
     volume32 = PV_ScaleVolumeFromChannelAndSong(pSong, the_channel, volume32);
 
     if (theI->useSoundModifierAsRootKey)

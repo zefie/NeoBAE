@@ -1399,7 +1399,19 @@ typedef int32_t UNIT_TYPE;
 
 #if DISABLE_NOKIA_PATCH != TRUE
         bool isNokiaVibrationChannel[MAX_CHANNELS]; // TRUE if channel is Nokia vibration channel
-#endif        
+#endif
+#if USE_NOKIA_S40_MODE
+        // Nokia S40 Mode SP-MIDI state (SP_MIDI_Player song+0x27ac..0x282e).
+        // Entered by GM2 System On, a MIP message (F0 7F xx 0B 01 ...) or the
+        // Nokia GMX form (F0 01 04 ...); cleared when the song is configured.
+        bool nokiaSPMIDI;                           // SP-MIDI (GM2/MIP) mode active
+        uint8_t nokiaMIPLevel[MAX_CHANNELS];        // cumulative MIP, in priority order
+        uint8_t nokiaMIPOrder[MAX_CHANNELS];        // channel at each priority (0 = highest)
+        uint16_t nokiaMIPMuted;                     // bit N: channel N muted by MIP
+        uint8_t nokiaBankMSB[MAX_CHANNELS];         // SP-MIDI CC0 (120 rhythm / 121 melody)
+        uint8_t nokiaBankLSB[MAX_CHANNELS];         // SP-MIDI CC32 (5 = bank 1, 6 = bank 2)
+#endif
+
 #if REVERB_USED != REVERB_DISABLED
         ReverbMode defaultReverbType;
         unsigned char channelReverb[MAX_CHANNELS]; // current channel reverb

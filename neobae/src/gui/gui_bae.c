@@ -142,7 +142,6 @@ int bae_apply_normalize_for_current_song(void)
     }
 
     {
-        Settings settings = load_settings();
         int32_t gainPct = 100;
         BAEResult nerr = BAESong_ApplyNormalizeFromMidiEstimate(
             g_bae.song, g_bae.mixer,
@@ -169,7 +168,7 @@ int bae_apply_normalize_for_current_song(void)
         g_midi_output_suppressed_during_seek = false;
 #endif
         BAESong_Preroll(g_bae.song);
-        BAESong_SetVelocityCurve(g_bae.song, settings.volume_curve);
+        BAESong_SetVelocityCurve(g_bae.song, gui_effective_volume_curve());
         return (int)gainPct;
     }
 }
@@ -936,6 +935,9 @@ void get_audio_total_frames(void)
 
 bool bae_init(int sampleRateHz)
 {
+    /* WebTV / Nokia S40 mode lock the output rate and interpolation. */
+    if (gui_engine_mode() != BAE_ENGINE_MODE_STANDARD)
+        sampleRateHz = gui_effective_sample_rate();
     // Initialize BAE mixer
     g_bae.mixer = BAEMixer_New();
     if (!g_bae.mixer)
@@ -951,7 +953,7 @@ bool bae_init(int sampleRateHz)
         modifiers |= BAE_USE_16;
     BAEResult result = BAEMixer_Open(g_bae.mixer,
                                      sampleRateHz,
-                                     g_terp_mode,
+                                     (BAETerpMode)gui_effective_terp_mode(),
                                      modifiers,
                                      64,    // maxMidiVoices
                                      8,     // maxSoundVoices
@@ -968,9 +970,7 @@ bool bae_init(int sampleRateHz)
 
     gui_apply_eq_from_settings();
     BAE_SetClassicLFO(g_classic_lfo_enabled ? TRUE : FALSE);
-#if USE_WEBTV_MODE
-    BAE_SetWebTVMode(g_webtv_mode_enabled ? TRUE : FALSE);
-#endif
+    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
 
     BAE_PRINTF("BAE initialized: %d Hz\n", sampleRateHz);
 
@@ -1996,9 +1996,8 @@ bool bae_play(bool *playing)
                     g_midi_output_suppressed_during_seek = false;
 #endif
                     BAESong_Preroll(g_bae.song);
-                    Settings settings = load_settings();
 
-                    BAESong_SetVelocityCurve(g_bae.song, settings.volume_curve);
+                    BAESong_SetVelocityCurve(g_bae.song, gui_effective_volume_curve());
                     /* Match estimate FX padding to what playback will use. */
                     bae_set_reverb(g_bae.current_reverb_type);
 
@@ -2015,13 +2014,12 @@ bool bae_play(bool *playing)
                 else
                 {
                     // For resume, preroll from start (engine needs initial setup) then seek to desired position AFTER preroll
-                    Settings settings = load_settings();
 #if SUPPORT_MIDI_HW == TRUE
                     g_midi_output_suppressed_during_seek = true;
 #endif
                     BAESong_SetMicrosecondPosition(g_bae.song, 0);
                     BAESong_Preroll(g_bae.song);
-                    BAESong_SetVelocityCurve(g_bae.song, settings.volume_curve);
+                    BAESong_SetVelocityCurve(g_bae.song, gui_effective_volume_curve());
                     bae_set_reverb(g_bae.current_reverb_type);
 
                     {
@@ -2425,6 +2423,9 @@ bool recreate_mixer_and_restore(int sampleRateHz, int reverbType,
                                 int transpose, int tempo, int volume, bool loopPlay,
                                 bool ch_enable[BAE_MAX_MIDI_CHANNELS])
 {
+    /* WebTV / Nokia S40 mode lock the output rate and interpolation. */
+    if (gui_engine_mode() != BAE_ENGINE_MODE_STANDARD)
+        sampleRateHz = gui_effective_sample_rate();
 #if SUPPORT_MIDI_HW == TRUE
     // If MIDI service is active, stop it before tearing down mixer/songs to avoid races.
     bool resume_midi_service = (g_midi_service_thread != NULL);
@@ -2512,7 +2513,7 @@ bool recreate_mixer_and_restore(int sampleRateHz, int reverbType,
         mods |= BAE_USE_STEREO;
     if (g_output_16bit)
         mods |= BAE_USE_16;
-    BAEResult mr = BAEMixer_Open(g_bae.mixer, rate, g_terp_mode, mods, 32, 8, 32, TRUE);
+    BAEResult mr = BAEMixer_Open(g_bae.mixer, rate, (BAETerpMode)gui_effective_terp_mode(), mods, 32, 8, 32, TRUE);
     if (mr != BAE_NO_ERROR)
     {
         char msg[96];
@@ -2533,10 +2534,9 @@ bool recreate_mixer_and_restore(int sampleRateHz, int reverbType,
 #if BAE_CLASSIC_CHORUS
     BAE_SetClassicChorus(g_classic_chorus_enabled ? TRUE : FALSE);
 #endif
-#if USE_WEBTV_MODE
-    // Before the song reload below: its controller reset picks the default pans.
-    BAE_SetWebTVMode(g_webtv_mode_enabled ? TRUE : FALSE);
-#endif
+    // Before the song reload below: its controller reset picks the default pans
+    // and the mode's reset defaults.
+    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
     // reverbType may be a UI index beyond BAE_REVERB_TYPE_COUNT when using custom presets
     bae_set_reverb(reverbType);
     BAEMixer_SetMasterVolume(g_bae.mixer, FLOAT_TO_UNSIGNED_FIXED(1.0));

@@ -627,12 +627,10 @@ int main(int argc, char *argv[])
         g_classic_chorus_enabled = settings.classic_chorus_enabled;
     }
 #endif
-#if USE_WEBTV_MODE
-    if (settings.has_webtv_mode)
+    if (settings.has_engine_mode)
     {
-        g_webtv_mode_enabled = settings.webtv_mode_enabled;
+        g_engine_mode = settings.engine_mode;
     }
-#endif
 #if BAE_FIX_SPAN_DC
     if (settings.has_panfix)
     {
@@ -640,9 +638,9 @@ int main(int argc, char *argv[])
     }
 #endif
     // Apply stored default velocity (aka volume) curve to global engine setting so new songs adopt it
-    if (settings.has_volume_curve)
+    if (settings.has_volume_curve || gui_engine_mode() != BAE_ENGINE_MODE_STANDARD)
     {
-        BAE_SetDefaultVelocityCurve(g_volume_curve);
+        BAE_SetDefaultVelocityCurve(gui_effective_volume_curve());
     }
     if (!bae_init(g_sample_rate_hz))
     {
@@ -664,9 +662,7 @@ int main(int argc, char *argv[])
 #if BAE_CLASSIC_CHORUS
     BAE_SetClassicChorus(g_classic_chorus_enabled ? TRUE : FALSE);
 #endif
-#if USE_WEBTV_MODE
-    BAE_SetWebTVMode(g_webtv_mode_enabled ? TRUE : FALSE);
-#endif
+    BAE_SetEngineMode((BAEEngineMode)gui_engine_mode());
     BAE_SetClassicLFO(g_classic_lfo_enabled ? TRUE : FALSE);
 
 #if SUPPORT_BAESCRIPT == TRUE

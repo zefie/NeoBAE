@@ -3188,6 +3188,10 @@ BAEResult BAE_SetWebTVMode(BAE_BOOL enable)
     if (!pMixer)
         return BAE_NOT_SETUP;
     pMixer->webtvMode = (bool)enable;
+#if USE_NOKIA_S40_MODE
+    if (enable)
+        pMixer->nokiaS40Mode = FALSE; // one device mode at a time
+#endif
     return BAE_NO_ERROR;
 #else
     (void)enable;
@@ -3209,6 +3213,178 @@ BAEResult BAE_GetWebTVMode(BAE_BOOL *outEnable)
     *outEnable = FALSE;
     return BAE_NOT_SETUP;
 #endif
+}
+
+BAEResult BAE_SetNokiaS40Mode(BAE_BOOL enable)
+{
+#if USE_NOKIA_S40_MODE
+    GM_Mixer *pMixer = MusicGlobals;
+    if (!pMixer)
+        return BAE_NOT_SETUP;
+    pMixer->nokiaS40Mode = (bool)enable;
+#if USE_WEBTV_MODE
+    if (enable)
+        pMixer->webtvMode = FALSE; // one device mode at a time
+#endif
+    return BAE_NO_ERROR;
+#else
+    (void)enable;
+    return BAE_NOT_SETUP;
+#endif
+}
+
+BAEResult BAE_GetNokiaS40Mode(BAE_BOOL *outEnable)
+{
+    if (!outEnable)
+        return BAE_PARAM_ERR;
+#if USE_NOKIA_S40_MODE
+    GM_Mixer *pMixer = MusicGlobals;
+    if (!pMixer)
+        return BAE_NOT_SETUP;
+    *outEnable = (BAE_BOOL)pMixer->nokiaS40Mode;
+    return BAE_NO_ERROR;
+#else
+    *outEnable = FALSE;
+    return BAE_NOT_SETUP;
+#endif
+}
+
+BAEResult BAE_SetEngineModePolyphony(int16_t voices)
+{
+    GM_Mixer *pMixer = MusicGlobals;
+    if (!pMixer)
+        return BAE_NOT_SETUP;
+    if (voices < 0 || voices > MAX_VOICES)
+        return BAE_PARAM_ERR;
+    pMixer->modePolyphony = voices;
+    return BAE_NO_ERROR;
+}
+
+int16_t BAE_GetEngineModePolyphony(void)
+{
+    return MusicGlobals ? MusicGlobals->modePolyphony : 0;
+}
+
+int16_t BAE_GetEngineModeDefaultPolyphony(BAEEngineMode mode)
+{
+    switch (mode)
+    {
+        case BAE_ENGINE_MODE_WEBTV:     return 32; // stock approm AudioSetup: GM_InitGeneralSound(..., 32 voices, ...)
+        case BAE_ENGINE_MODE_NOKIA_S40: return 16; // DCT4 S40 handsets: 16-voice SP-MIDI
+        default:                        return 0;  // no cap
+    }
+}
+
+BAEResult BAE_SetEngineMode(BAEEngineMode mode)
+{
+    BAEResult r = BAE_NO_ERROR;
+    switch (mode)
+    {
+        case BAE_ENGINE_MODE_STANDARD:
+            BAE_SetWebTVMode(FALSE);
+            BAE_SetNokiaS40Mode(FALSE);
+            if (!MusicGlobals)
+                return BAE_NOT_SETUP;
+            MusicGlobals->modePolyphony = 0;
+            return BAE_NO_ERROR;
+        case BAE_ENGINE_MODE_WEBTV:
+            r = BAE_SetWebTVMode(TRUE);
+            break;
+        case BAE_ENGINE_MODE_NOKIA_S40:
+            r = BAE_SetNokiaS40Mode(TRUE);
+            break;
+        default:
+            return BAE_PARAM_ERR;
+    }
+    if (r != BAE_NO_ERROR)
+    {
+        // not compiled in: fall back to Standard
+        BAE_SetWebTVMode(FALSE);
+        BAE_SetNokiaS40Mode(FALSE);
+        mode = BAE_ENGINE_MODE_STANDARD;
+    }
+    if (MusicGlobals)
+        MusicGlobals->modePolyphony = BAE_GetEngineModeDefaultPolyphony(mode);
+    return r;
+}
+
+BAEEngineMode BAE_GetEngineMode(void)
+{
+    BAE_BOOL on = FALSE;
+    if (BAE_GetWebTVMode(&on) == BAE_NO_ERROR && on)
+        return BAE_ENGINE_MODE_WEBTV;
+    on = FALSE;
+    if (BAE_GetNokiaS40Mode(&on) == BAE_NO_ERROR && on)
+        return BAE_ENGINE_MODE_NOKIA_S40;
+    return BAE_ENGINE_MODE_STANDARD;
+}
+
+BAE_BOOL BAE_IsEngineModeAvailable(BAEEngineMode mode)
+{
+    switch (mode)
+    {
+        case BAE_ENGINE_MODE_STANDARD:
+            return TRUE;
+        case BAE_ENGINE_MODE_WEBTV:
+#if USE_WEBTV_MODE
+            return TRUE;
+#else
+            return FALSE;
+#endif
+        case BAE_ENGINE_MODE_NOKIA_S40:
+#if USE_NOKIA_S40_MODE
+            return TRUE;
+#else
+            return FALSE;
+#endif
+        default:
+            return FALSE;
+    }
+}
+
+BAE_BOOL BAE_GetEngineModeDefaultReverb(BAEEngineMode mode, BAEReverbType *outReverb)
+{
+    BAEReverbType r;
+
+    switch (mode)
+    {
+        case BAE_ENGINE_MODE_WEBTV:     r = BAE_REVERB_TYPE_7;  break; // Small Reflections
+        case BAE_ENGINE_MODE_NOKIA_S40: r = BAE_REVERB_TYPE_1;  break; // None (the handset has no reverb)
+        default:
+            return FALSE;
+    }
+    if (outReverb)
+        *outReverb = r;
+    return TRUE;
+}
+
+BAE_BOOL BAE_GetEngineModeLocks(BAEEngineMode mode, BAERate *outRate,
+                                BAETerpMode *outTerp, int16_t *outVelocityCurve)
+{
+    BAERate rate;
+    BAETerpMode terp = BAE_LINEAR_INTERPOLATION;
+    int16_t curve;
+
+    switch (mode)
+    {
+        case BAE_ENGINE_MODE_WEBTV:     // WebTV LC2: 44.1 kHz, WebTV curve
+            rate = BAE_RATE_44K;
+            curve = 2;
+            break;
+        case BAE_ENGINE_MODE_NOKIA_S40: // Nokia DCT4 DSP: 16 kHz, default S curve
+            rate = BAE_RATE_16K;
+            curve = 0;
+            break;
+        default:
+            return FALSE;
+    }
+    if (outRate)
+        *outRate = rate;
+    if (outTerp)
+        *outTerp = terp;
+    if (outVelocityCurve)
+        *outVelocityCurve = curve;
+    return TRUE;
 }
 
 BAEResult BAE_SetClassicLFO(BAE_BOOL enable)
